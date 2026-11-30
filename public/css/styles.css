@@ -363,6 +363,15 @@ body:not(.light-theme) .btn-accent:hover {
   transform: translateY(-2px);
 }
 
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed !important;
+  pointer-events: none;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
 .btn-icon {
   padding: 10px;
   border-radius: 10px;
@@ -3085,4 +3094,4 @@ body.light-theme .quick-tabs-footer {
 }
 
 
-
+

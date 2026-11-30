@@ -634,8 +634,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const retainedContainer = document.getElementById('client-retained-container');
     const countBadge = document.getElementById('retained-count-badge');
     const releaseBtn = document.getElementById('release-selected-btn');
+    const deleteBtn = document.getElementById('delete-selected-retained-btn');
+    const selectAllBtn = document.getElementById('select-all-retained-btn');
 
     if (!retainedSection || !retainedContainer) return;
+
+    if (selectAllBtn) {
+      selectAllBtn.innerHTML = '<i class="fa-regular fa-square-check"></i> Seleccionar Todos';
+    }
 
     try {
       const response = await fetch(`${SirioAuth.API_BASE}/api/admin/retained-results?id_usuario=${clientId}`);
@@ -646,7 +652,7 @@ document.addEventListener('DOMContentLoaded', () => {
         retainedSection.style.display = 'block';
         if (countBadge) countBadge.innerText = data.results.length;
         renderRetainedCards(data.results, retainedContainer, 'upload-retained-checkbox');
-        updateReleaseButtonState('upload-retained-checkbox', releaseBtn);
+        updateRetainedActionsState('upload-retained-checkbox', releaseBtn, deleteBtn);
       } else {
         activeClientRetainedList = [];
         if (countBadge) countBadge.innerText = '0';
@@ -658,6 +664,7 @@ document.addEventListener('DOMContentLoaded', () => {
           retainedSection.style.display = 'none';
         }
         if (releaseBtn) releaseBtn.disabled = true;
+        if (deleteBtn) deleteBtn.disabled = true;
       }
     } catch (err) {
       console.error('Error al cargar retenidos:', err);
@@ -671,8 +678,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const dirRetainedContainer = document.getElementById('dir-client-retained-container');
     const dirCountBadge = document.getElementById('dir-retained-count-badge');
     const dirReleaseBtn = document.getElementById('dir-release-selected-btn');
+    const dirDeleteBtn = document.getElementById('dir-delete-selected-retained-btn');
+    const dirSelectAllBtn = document.getElementById('dir-select-all-retained-btn');
 
     if (!dirRetainedSection || !dirRetainedContainer) return;
+
+    if (dirSelectAllBtn) {
+      dirSelectAllBtn.innerHTML = '<i class="fa-regular fa-square-check"></i> Seleccionar Todos';
+    }
 
     try {
       const response = await fetch(`${SirioAuth.API_BASE}/api/admin/retained-results?id_usuario=${clientId}`);
@@ -683,7 +696,7 @@ document.addEventListener('DOMContentLoaded', () => {
         dirRetainedSection.style.display = 'block';
         if (dirCountBadge) dirCountBadge.innerText = data.results.length;
         renderRetainedCards(data.results, dirRetainedContainer, 'dir-retained-checkbox');
-        updateReleaseButtonState('dir-retained-checkbox', dirReleaseBtn);
+        updateRetainedActionsState('dir-retained-checkbox', dirReleaseBtn, dirDeleteBtn);
       } else {
         dirClientRetainedList = [];
         if (dirCountBadge) dirCountBadge.innerText = '0';
@@ -694,6 +707,7 @@ document.addEventListener('DOMContentLoaded', () => {
           dirRetainedSection.style.display = 'none';
         }
         if (dirReleaseBtn) dirReleaseBtn.disabled = true;
+        if (dirDeleteBtn) dirDeleteBtn.disabled = true;
       }
     } catch (err) {
       console.error('Error al cargar retenidos en directorio:', err);
@@ -707,12 +721,13 @@ document.addEventListener('DOMContentLoaded', () => {
     results.forEach(res => {
       const card = document.createElement('div');
       card.className = 'retained-card-item';
+      const safeExamName = (res.nombre_examen || '').replace(/"/g, '&quot;');
       
       card.innerHTML = `
         <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
           <input type="checkbox" class="${checkboxClass}" data-id="${res.id_resultado}" style="width: 18px; height: 18px; cursor: pointer; accent-color: #10b981; flex-shrink: 0;">
           <div style="flex: 1; min-width: 0;">
-            <h4 style="font-size: 0.85rem; font-weight: 600; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin: 0; color: #fbbf24;" title="${res.nombre_examen}">
+            <h4 style="font-size: 0.85rem; font-weight: 600; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin: 0; color: #fbbf24;" title="${safeExamName}">
               <i class="fa-solid fa-file-pdf" style="color: #fbbf24; margin-right: 4px;"></i> ${res.nombre_examen}
             </h4>
             <p style="font-size: 0.72rem; margin: 2px 0 0 0; color: var(--text-muted); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
@@ -727,22 +742,39 @@ document.addEventListener('DOMContentLoaded', () => {
           <button type="button" class="btn btn-primary release-single-btn" data-id="${res.id_resultado}" style="padding: 4px 8px; font-size: 0.72rem; background: #10b981; border-color: #10b981; gap: 4px;" title="Liberar sólo este resultado">
             <i class="fa-solid fa-unlock"></i> Liberar
           </button>
+          <button type="button" class="btn btn-danger btn-icon delete-single-retained-btn" data-id="${res.id_resultado}" data-name="${safeExamName}" style="padding: 4px 7px; font-size: 0.75rem; background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3);" title="Eliminar este resultado retenido">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
         </div>
       `;
       container.appendChild(card);
     });
   }
 
-  // Actualizar estado del botón de liberación por lote
-  function updateReleaseButtonState(checkboxClass, buttonEl) {
-    if (!buttonEl) return;
+  // Actualizar estado de los botones de acción por lote (Liberar y Eliminar)
+  function updateRetainedActionsState(checkboxClass, releaseBtn, deleteBtn) {
     const checked = document.querySelectorAll(`.${checkboxClass}:checked`);
-    buttonEl.disabled = checked.length === 0;
-    if (checked.length > 0) {
-      buttonEl.innerHTML = `<i class="fa-solid fa-unlock"></i> Liberar y Enviar (${checked.length})`;
-    } else {
-      buttonEl.innerHTML = `<i class="fa-solid fa-unlock"></i> Liberar y Enviar Seleccionados`;
+    const count = checked.length;
+    if (releaseBtn) {
+      releaseBtn.disabled = count === 0;
+      if (count > 0) {
+        releaseBtn.innerHTML = `<i class="fa-solid fa-unlock"></i> Liberar y Enviar (${count})`;
+      } else {
+        releaseBtn.innerHTML = `<i class="fa-solid fa-unlock"></i> Liberar y Enviar Seleccionados`;
+      }
     }
+    if (deleteBtn) {
+      deleteBtn.disabled = count === 0;
+      if (count > 0) {
+        deleteBtn.innerHTML = `<i class="fa-solid fa-trash-can"></i> Eliminar (${count})`;
+      } else {
+        deleteBtn.innerHTML = `<i class="fa-solid fa-trash-can"></i> Eliminar Seleccionados`;
+      }
+    }
+  }
+
+  function updateReleaseButtonState(checkboxClass, buttonEl) {
+    updateRetainedActionsState(checkboxClass, buttonEl, null);
   }
 
   // Ejecutar liberación de IDs específicos
@@ -793,35 +825,127 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // Eliminar un resultado retenido individualmente
+  async function executeDeleteRetainedResult(clientId, resultId, examName = '') {
+    if (!clientId || !resultId) return;
+
+    const confirmMsg = examName
+      ? `¿Está seguro de que desea eliminar permanentemente el resultado retenido "${examName}"?\n\nEsta acción no se puede deshacer y borrará el archivo PDF.`
+      : '¿Está seguro de que desea eliminar permanentemente este resultado retenido?\n\nEsta acción no se puede deshacer y borrará el archivo PDF.';
+
+    if (!confirm(confirmMsg)) return;
+
+    SirioAuth.showLoading('Eliminando resultado retenido...');
+
+    try {
+      const response = await fetch(`${SirioAuth.API_BASE}/api/admin/delete-result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id_resultado: resultId })
+      });
+
+      const data = await response.json();
+      SirioAuth.hideLoading();
+
+      if (data.success) {
+        showGlobalAlert('Resultado retenido eliminado correctamente.', 'success');
+        if (selectedClient && selectedClient.id_usuario === clientId) {
+          loadActiveClientRetained(clientId);
+        }
+        if (selectedDirClient && selectedDirClient.id_usuario === clientId) {
+          loadDirClientRetained(clientId);
+        }
+        loadGeneralOverview();
+      } else {
+        showGlobalAlert(data.message || 'Error al eliminar el resultado retenido.', 'error');
+      }
+    } catch (err) {
+      SirioAuth.hideLoading();
+      console.error('Error al eliminar resultado retenido:', err);
+      showGlobalAlert('Error de conexión al eliminar el resultado.', 'error');
+    }
+  }
+
+  // Eliminar resultados retenidos seleccionados en lote
+  async function executeDeleteSelectedRetainedResults(clientId, resultIds) {
+    if (!clientId || !resultIds || resultIds.length === 0) return;
+
+    const count = resultIds.length;
+    const confirmMsg = count === 1
+      ? '¿Está seguro de que desea eliminar permanentemente este resultado retenido seleccionado?\n\nEsta acción no se puede deshacer y borrará el archivo PDF.'
+      : `¿Está seguro de que desea eliminar permanentemente los ${count} resultados retenidos seleccionados?\n\nEsta acción no se puede deshacer y borrará los archivos PDF.`;
+
+    if (!confirm(confirmMsg)) return;
+
+    SirioAuth.showLoading(`Eliminando ${count} resultado(s) retenido(s)...`);
+
+    try {
+      const response = await fetch(`${SirioAuth.API_BASE}/api/admin/delete-results-bulk`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: resultIds })
+      });
+
+      const data = await response.json();
+      SirioAuth.hideLoading();
+
+      if (data.success) {
+        showGlobalAlert(data.message || `${count} resultado(s) retenido(s) eliminado(s) exitosamente.`, 'success');
+        if (selectedClient && selectedClient.id_usuario === clientId) {
+          loadActiveClientRetained(clientId);
+        }
+        if (selectedDirClient && selectedDirClient.id_usuario === clientId) {
+          loadDirClientRetained(clientId);
+        }
+        loadGeneralOverview();
+      } else {
+        showGlobalAlert(data.message || 'Error al eliminar resultados seleccionados.', 'error');
+      }
+    } catch (err) {
+      SirioAuth.hideLoading();
+      console.error('Error al eliminar resultados retenidos masivamente:', err);
+      showGlobalAlert('Error de conexión al eliminar resultados.', 'error');
+    }
+  }
+
   // Event Listeners para la sección Retenidos de Enviar Resultados
   const selectAllRetainedBtn = document.getElementById('select-all-retained-btn');
   const releaseSelectedBtn = document.getElementById('release-selected-btn');
+  const deleteSelectedRetainedBtn = document.getElementById('delete-selected-retained-btn');
   const clientRetainedContainer = document.getElementById('client-retained-container');
 
   if (selectAllRetainedBtn) {
     selectAllRetainedBtn.addEventListener('click', () => {
       const checkboxes = document.querySelectorAll('.upload-retained-checkbox');
-      const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+      const allChecked = Array.from(checkboxes).length > 0 && Array.from(checkboxes).every(cb => cb.checked);
       checkboxes.forEach(cb => cb.checked = !allChecked);
       selectAllRetainedBtn.innerHTML = !allChecked
         ? '<i class="fa-regular fa-square"></i> Deseleccionar Todos'
         : '<i class="fa-regular fa-square-check"></i> Seleccionar Todos';
-      updateReleaseButtonState('upload-retained-checkbox', releaseSelectedBtn);
+      updateRetainedActionsState('upload-retained-checkbox', releaseSelectedBtn, deleteSelectedRetainedBtn);
     });
   }
 
   if (clientRetainedContainer) {
     clientRetainedContainer.addEventListener('change', (e) => {
       if (e.target.classList.contains('upload-retained-checkbox')) {
-        updateReleaseButtonState('upload-retained-checkbox', releaseSelectedBtn);
+        updateRetainedActionsState('upload-retained-checkbox', releaseSelectedBtn, deleteSelectedRetainedBtn);
       }
     });
 
     clientRetainedContainer.addEventListener('click', (e) => {
-      const btn = e.target.closest('.release-single-btn');
-      if (btn && selectedClient) {
-        const idRes = btn.dataset.id;
+      const relBtn = e.target.closest('.release-single-btn');
+      if (relBtn && selectedClient) {
+        const idRes = relBtn.dataset.id;
         executeReleaseSpecificResults(selectedClient.id_usuario, [idRes], 'upload');
+        return;
+      }
+
+      const delBtn = e.target.closest('.delete-single-retained-btn');
+      if (delBtn && selectedClient) {
+        const idRes = delBtn.dataset.id;
+        const examName = delBtn.dataset.name || '';
+        executeDeleteRetainedResult(selectedClient.id_usuario, idRes, examName);
       }
     });
   }
@@ -835,35 +959,53 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  if (deleteSelectedRetainedBtn) {
+    deleteSelectedRetainedBtn.addEventListener('click', () => {
+      if (!selectedClient) return;
+      const checked = document.querySelectorAll('.upload-retained-checkbox:checked');
+      const ids = Array.from(checked).map(cb => cb.dataset.id);
+      executeDeleteSelectedRetainedResults(selectedClient.id_usuario, ids);
+    });
+  }
+
   // Event Listeners para la sección Retenidos en Directorio
   const dirSelectAllRetainedBtn = document.getElementById('dir-select-all-retained-btn');
   const dirReleaseSelectedBtn = document.getElementById('dir-release-selected-btn');
+  const dirDeleteSelectedRetainedBtn = document.getElementById('dir-delete-selected-retained-btn');
   const dirClientRetainedContainer = document.getElementById('dir-client-retained-container');
 
   if (dirSelectAllRetainedBtn) {
     dirSelectAllRetainedBtn.addEventListener('click', () => {
       const checkboxes = document.querySelectorAll('.dir-retained-checkbox');
-      const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+      const allChecked = Array.from(checkboxes).length > 0 && Array.from(checkboxes).every(cb => cb.checked);
       checkboxes.forEach(cb => cb.checked = !allChecked);
       dirSelectAllRetainedBtn.innerHTML = !allChecked
         ? '<i class="fa-regular fa-square"></i> Deseleccionar Todos'
         : '<i class="fa-regular fa-square-check"></i> Seleccionar Todos';
-      updateReleaseButtonState('dir-retained-checkbox', dirReleaseSelectedBtn);
+      updateRetainedActionsState('dir-retained-checkbox', dirReleaseSelectedBtn, dirDeleteSelectedRetainedBtn);
     });
   }
 
   if (dirClientRetainedContainer) {
     dirClientRetainedContainer.addEventListener('change', (e) => {
       if (e.target.classList.contains('dir-retained-checkbox')) {
-        updateReleaseButtonState('dir-retained-checkbox', dirReleaseSelectedBtn);
+        updateRetainedActionsState('dir-retained-checkbox', dirReleaseSelectedBtn, dirDeleteSelectedRetainedBtn);
       }
     });
 
     dirClientRetainedContainer.addEventListener('click', (e) => {
-      const btn = e.target.closest('.release-single-btn');
-      if (btn && selectedDirClient) {
-        const idRes = btn.dataset.id;
+      const relBtn = e.target.closest('.release-single-btn');
+      if (relBtn && selectedDirClient) {
+        const idRes = relBtn.dataset.id;
         executeReleaseSpecificResults(selectedDirClient.id_usuario, [idRes], 'directory');
+        return;
+      }
+
+      const delBtn = e.target.closest('.delete-single-retained-btn');
+      if (delBtn && selectedDirClient) {
+        const idRes = delBtn.dataset.id;
+        const examName = delBtn.dataset.name || '';
+        executeDeleteRetainedResult(selectedDirClient.id_usuario, idRes, examName);
       }
     });
   }
@@ -874,6 +1016,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const checked = document.querySelectorAll('.dir-retained-checkbox:checked');
       const ids = Array.from(checked).map(cb => cb.dataset.id);
       executeReleaseSpecificResults(selectedDirClient.id_usuario, ids, 'directory');
+    });
+  }
+
+  if (dirDeleteSelectedRetainedBtn) {
+    dirDeleteSelectedRetainedBtn.addEventListener('click', () => {
+      if (!selectedDirClient) return;
+      const checked = document.querySelectorAll('.dir-retained-checkbox:checked');
+      const ids = Array.from(checked).map(cb => cb.dataset.id);
+      executeDeleteSelectedRetainedResults(selectedDirClient.id_usuario, ids);
     });
   }
 

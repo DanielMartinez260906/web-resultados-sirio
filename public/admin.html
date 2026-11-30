@@ -607,9 +607,12 @@
                     <i class="fa-solid fa-lock"></i> Resultados Retenidos por Morosidad
                     <span id="retained-count-badge" class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.75rem;">0</span>
                   </h4>
-                  <div style="display: flex; gap: 8px;">
+                  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <button type="button" id="select-all-retained-btn" class="btn btn-secondary" style="font-size: 0.75rem; padding: 5px 10px;">
                       <i class="fa-regular fa-square-check"></i> Seleccionar Todos
+                    </button>
+                    <button type="button" id="delete-selected-retained-btn" class="btn btn-danger" style="font-size: 0.75rem; padding: 5px 12px; background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3);" disabled>
+                      <i class="fa-solid fa-trash-can"></i> Eliminar Seleccionados
                     </button>
                     <button type="button" id="release-selected-btn" class="btn btn-primary" style="font-size: 0.75rem; padding: 5px 12px; background: #10b981; border-color: #10b981;" disabled>
                       <i class="fa-solid fa-unlock"></i> Liberar y Enviar Seleccionados
@@ -815,9 +818,12 @@
                   <i class="fa-solid fa-lock"></i> Resultados Retenidos por Morosidad
                   <span id="dir-retained-count-badge" class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.75rem;">0</span>
                 </h4>
-                <div style="display: flex; gap: 8px;">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                   <button type="button" id="dir-select-all-retained-btn" class="btn btn-secondary" style="font-size: 0.75rem; padding: 5px 10px;">
                     <i class="fa-regular fa-square-check"></i> Seleccionar Todos
+                  </button>
+                  <button type="button" id="dir-delete-selected-retained-btn" class="btn btn-danger" style="font-size: 0.75rem; padding: 5px 12px; background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3);" disabled>
+                    <i class="fa-solid fa-trash-can"></i> Eliminar Seleccionados
                   </button>
                   <button type="button" id="dir-release-selected-btn" class="btn btn-primary" style="font-size: 0.75rem; padding: 5px 12px; background: #10b981; border-color: #10b981;" disabled>
                     <i class="fa-solid fa-unlock"></i> Liberar y Enviar Seleccionados
