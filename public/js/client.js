@@ -406,10 +406,10 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         
         <div class="result-card-footer" style="flex-wrap: wrap; gap: 8px;">
-          <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="flex: 1 1 70px; min-width: 65px;">
+          <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary client-view-btn" data-id="${res.id_resultado}" style="flex: 1 1 70px; min-width: 65px;">
             <i class="fa-solid fa-eye"></i> Ver
           </a>
-          <a href="/api/client/download?url=${encodeURIComponent(pdfUrl)}&nombre=${encodeURIComponent(res.nombre_examen)}" class="btn btn-primary" style="flex: 1 1 100px; min-width: 95px;">
+          <a href="/api/client/download?url=${encodeURIComponent(pdfUrl)}&nombre=${encodeURIComponent(res.nombre_examen)}&id_resultado=${encodeURIComponent(res.id_resultado)}" class="btn btn-primary client-download-btn" data-id="${res.id_resultado}" style="flex: 1 1 100px; min-width: 95px;">
             <i class="fa-solid fa-circle-down"></i> Descargar
           </a>
           <button class="btn btn-accent btn-interpret-ia" data-id="${res.id_resultado}" data-archivo="${res.nombre_archivo}" style="flex: 1 1 100%; width: 100%; margin-top: 4px; gap: 6px; justify-content: center; height: 38px; font-size: 0.82rem;">
@@ -752,14 +752,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Delegación de eventos para el botón "Interpretar (IA)"
+  // Marcar resultado como visto por el cliente
+  async function markResultViewed(idResultado) {
+    if (!idResultado) return;
+    try {
+      fetch(`${SirioAuth.API_BASE}/api/client/mark-viewed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id_resultado: idResultado })
+      }).catch(err => console.debug('markResultViewed fetch:', err));
+    } catch (_) {}
+  }
+
+  // Delegación de eventos para interacción con resultados (Ver, Descargar, Interpretar)
   if (resultsContainer) {
     resultsContainer.addEventListener('click', (e) => {
+      const viewOrDownloadBtn = e.target.closest('.client-view-btn, .client-download-btn');
+      if (viewOrDownloadBtn && viewOrDownloadBtn.dataset.id) {
+        markResultViewed(viewOrDownloadBtn.dataset.id);
+      }
+
       const btn = e.target.closest('.btn-interpret-ia');
       if (!btn) return;
 
       const idResultado = btn.dataset.id;
       const nombreArchivo = btn.dataset.archivo;
+
+      if (idResultado) {
+        markResultViewed(idResultado);
+      }
 
       performInterpretation(idResultado, nombreArchivo);
     });

@@ -101,6 +101,7 @@ function doPost(e) {
     else if (action === "getAlertasAdmin") { response = getAlertasAdmin(doc); }
     else if (action === "getAlertasCliente") { response = getAlertasCliente(doc, data); }
     else if (action === "registrarVistaAlerta") { response = registrarVistaAlerta(doc, data); }
+    else if (action === "markResultViewed") { response = markResultViewed(doc, data); }
     else if (action === "deleteAlerta") { response = deleteAlerta(doc, data); }
     else { response.message = "Accion no reconocida: " + action; }
 
@@ -162,6 +163,17 @@ function migrateSheets(doc) {
         cell2.setFontWeight("bold");
         cell2.setBackground("#0a192f");
         cell2.setFontColor("#ffffff");
+        SpreadsheetApp.flush();
+      }
+
+      // Agregar columna fecha_visto si no existe
+      if (!("fecha_visto" in colMap)) {
+        var newColVisto = sheet.getLastColumn() + 1;
+        var cellVisto = sheet.getRange(1, newColVisto);
+        cellVisto.setValue("fecha_visto");
+        cellVisto.setFontWeight("bold");
+        cellVisto.setBackground("#0a192f");
+        cellVisto.setFontColor("#ffffff");
         SpreadsheetApp.flush();
       }
     }
@@ -263,7 +275,7 @@ function migrateSheets(doc) {
 function checkAndInitSheets(doc) {
   var sheetsConfig = {
     "Usuarios": ["id_usuario", "nombre", "identificacion", "usuario", "contrasena", "rol", "fecha_registro", "direccion", "correo", "telefono", "moroso", "plan", "sirio_credits", "ia_trial_expiry"],
-    "Resultados": ["id_resultado", "id_usuario", "nombre_examen", "nombre_archivo", "fecha_subida", "admin_id", "admin_nombre", "retenido"],
+    "Resultados": ["id_resultado", "id_usuario", "nombre_examen", "nombre_archivo", "fecha_subida", "admin_id", "admin_nombre", "retenido", "fecha_visto"],
     "Accesos": ["id_log", "usuario", "rol", "fecha_hora", "estado"],
     "Configuracion": ["clave", "valor"],
     "Estado_Portafolio": ["clave", "valor"],
@@ -758,6 +770,7 @@ function getClientResults(doc, data) {
   var idxArchivo = colMap["nombre_archivo"];
   var idxFecha = colMap["fecha_subida"];
   var idxRetenido = colMap["retenido"];
+  var idxVisto = colMap["fecha_visto"];
   var results = [];
   var hasRetained = false;
 
@@ -774,6 +787,7 @@ function getClientResults(doc, data) {
     var nombreExamen = idxExamen !== undefined && row[idxExamen] ? row[idxExamen].toString().trim() : "";
     var nombreArchivo = idxArchivo !== undefined && row[idxArchivo] ? row[idxArchivo].toString().trim() : "";
     var fechaSubida = idxFecha !== undefined ? cellToISOString(row[idxFecha]) : "";
+    var fechaVisto = (idxVisto !== undefined && row[idxVisto]) ? cellToISOString(row[idxVisto]) : "";
 
     if (!nombreExamen && nombreArchivo) nombreExamen = nombreArchivo;
 
@@ -781,7 +795,9 @@ function getClientResults(doc, data) {
       id_resultado: idxIdRes !== undefined ? row[idxIdRes] : "",
       nombre_examen: nombreExamen,
       nombre_archivo: nombreArchivo,
-      fecha_subida: fechaSubida
+      fecha_subida: fechaSubida,
+      fecha_visto: fechaVisto,
+      visto: !!(fechaVisto && fechaVisto.toString().trim())
     });
   }
 
@@ -932,6 +948,7 @@ function getAllResults(doc) {
   var idxArchivo = colMap["nombre_archivo"];
   var idxFecha = colMap["fecha_subida"];
   var idxAdminNombre = colMap["admin_nombre"];  // puede ser undefined en filas viejas
+  var idxVisto = colMap["fecha_visto"];
 
   var results = [];
 
@@ -943,6 +960,7 @@ function getAllResults(doc) {
     var nombreArchivo = idxArchivo !== undefined && row[idxArchivo] ? row[idxArchivo].toString().trim() : "";
     var fechaSubida = idxFecha !== undefined ? cellToISOString(row[idxFecha]) : "";
     var adminNombre = idxAdminNombre !== undefined && row[idxAdminNombre] ? row[idxAdminNombre].toString().trim() : "";
+    var fechaVisto = (idxVisto !== undefined && row[idxVisto]) ? cellToISOString(row[idxVisto]) : "";
 
     if (!nombreExamen && nombreArchivo) nombreExamen = nombreArchivo;
 
@@ -953,12 +971,63 @@ function getAllResults(doc) {
       nombre_examen: nombreExamen,
       nombre_archivo: nombreArchivo,
       fecha_subida: fechaSubida,
-      admin_nombre: adminNombre
+      admin_nombre: adminNombre,
+      fecha_visto: fechaVisto,
+      visto: !!(fechaVisto && fechaVisto.toString().trim())
     });
   }
 
   results.sort(function (a, b) { return new Date(b.fecha_subida) - new Date(a.fecha_subida); });
   return { success: true, results: results };
+}
+
+// ============================================================
+// MARCAR RESULTADO COMO VISTO POR EL CLIENTE
+// ============================================================
+function markResultViewed(doc, data) {
+  var sheet = doc.getSheetByName("Resultados");
+  if (!sheet) return { success: false, message: "Hoja Resultados no encontrada." };
+
+  var rows = sheet.getDataRange().getValues();
+  var headers = rows[0];
+  var colMap = buildColMap(headers);
+
+  var idResultado = data.id_resultado ? data.id_resultado.toString().trim() : "";
+  if (!idResultado) return { success: false, message: "ID de resultado no proporcionado." };
+
+  var idxIdRes = colMap["id_resultado"];
+  var idxVisto = colMap["fecha_visto"];
+
+  if (idxIdRes === undefined) return { success: false, message: "Columna id_resultado no encontrada." };
+
+  // Si la columna fecha_visto no existe aún en headers, agregarla
+  if (idxVisto === undefined) {
+    var newCol = sheet.getLastColumn() + 1;
+    var cell = sheet.getRange(1, newCol);
+    cell.setValue("fecha_visto");
+    cell.setFontWeight("bold");
+    cell.setBackground("#0a192f");
+    cell.setFontColor("#ffffff");
+    SpreadsheetApp.flush();
+    idxVisto = newCol - 1;
+  }
+
+  var timezone = Session.getScriptTimeZone();
+  var today = Utilities.formatDate(new Date(), timezone, "yyyy-MM-dd'T'HH:mm:ssXXX");
+
+  for (var i = 1; i < rows.length; i++) {
+    var row = rows[i];
+    if (row[idxIdRes] && row[idxIdRes].toString().trim() === idResultado) {
+      var currentVal = row[idxVisto] ? row[idxVisto].toString().trim() : "";
+      if (!currentVal) {
+        sheet.getRange(i + 1, idxVisto + 1).setValue(today);
+        return { success: true, message: "Resultado marcado como visto.", fecha_visto: today };
+      }
+      return { success: true, message: "El resultado ya había sido visto.", fecha_visto: cellToISOString(currentVal) };
+    }
+  }
+
+  return { success: false, message: "Resultado no encontrado con ID: " + idResultado };
 }
 
 // ============================================================

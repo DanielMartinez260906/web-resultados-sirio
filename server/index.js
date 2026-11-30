@@ -726,6 +726,21 @@ app.get('/api/client/results', async (req, res) => {
   }
 });
 
+// API: Marcar resultado como visto por el cliente
+app.post('/api/client/mark-viewed', async (req, res) => {
+  const { id_resultado } = req.body;
+  if (!id_resultado) {
+    return res.status(400).json({ success: false, message: 'El ID del resultado es requerido.' });
+  }
+
+  try {
+    const result = await db.markResultViewed(id_resultado);
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // API: Ingresar Paciente (Para Clientes)
 app.post('/api/client/ingresar-paciente', async (req, res) => {
   const { 
@@ -1143,7 +1158,11 @@ app.post('/api/admin/delete-all-results', async (req, res) => {
 
 // API: Descarga forzada de PDF a través del servidor (evita restricción CORS de Cloudinary)
 app.get('/api/client/download', async (req, res) => {
-  const { url, nombre } = req.query;
+  const { url, nombre, id_resultado } = req.query;
+
+  if (id_resultado) {
+    db.markResultViewed(id_resultado).catch(err => console.debug('markResultViewed download err:', err.message));
+  }
 
   if (!url) {
     return res.status(400).json({ success: false, message: 'Falta el parámetro url.' });
@@ -1390,6 +1409,10 @@ app.post('/api/client/interpret-exam', async (req, res) => {
 
   if (!id_resultado || !nombre_archivo) {
     return res.status(400).json({ success: false, message: 'El ID del resultado y el archivo son requeridos.' });
+  }
+
+  if (id_resultado) {
+    db.markResultViewed(id_resultado).catch(err => console.debug('markResultViewed interpret err:', err.message));
   }
 
   try {

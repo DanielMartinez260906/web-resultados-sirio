@@ -291,11 +291,11 @@ document.addEventListener('DOMContentLoaded', () => {
           loadAndRenderStats();
         }
       } else {
-        allResultsTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--error); padding: 1.5rem;">${data.message || 'Error al obtener historial general.'}</td></tr>`;
+        allResultsTableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--error); padding: 1.5rem;">${data.message || 'Error al obtener historial general.'}</td></tr>`;
       }
     } catch (error) {
       console.error('Error al cargar historial general:', error);
-      allResultsTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--error); padding: 1.5rem;">Error de conexion al cargar historial general.</td></tr>`;
+      allResultsTableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--error); padding: 1.5rem;">Error de conexion al cargar historial general.</td></tr>`;
     }
   }
 
@@ -312,7 +312,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (results.length === 0) {
       allResultsTableBody.innerHTML = `
         <tr>
-          <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 3rem 0;">
+          <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 3rem 0;">
             <i class="fa-solid fa-folder-open" style="font-size: 2rem; margin-bottom: 0.5rem; opacity: 0.3;"></i>
             <p>No se han publicado examenes todavia.</p>
           </td>
@@ -330,6 +330,15 @@ document.addEventListener('DOMContentLoaded', () => {
       tr.addEventListener('mouseenter', () => tr.style.background = 'rgba(255, 255, 255, 0.02)');
       tr.addEventListener('mouseleave', () => tr.style.background = 'transparent');
       
+      const isViewed = res.visto || res.fecha_visto;
+      const viewedBadge = isViewed
+        ? `<span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Visto por el cliente: ${res.fecha_visto ? SirioAuth.formatDate(res.fecha_visto) : 'Sí'}">
+            <i class="fa-solid fa-check-double"></i> Visto
+           </span>`
+        : `<span class="badge" style="background: rgba(148, 163, 184, 0.1); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="El cliente aún no ha consultado este examen">
+            <i class="fa-regular fa-clock"></i> No visto
+           </span>`;
+
       tr.innerHTML = `
           <td style="padding: 12px 16px; text-align: center;">
             <input type="checkbox" class="select-result-chk" data-id="${res.id_resultado}" style="cursor: pointer; width: 16px; height: 16px;">
@@ -346,6 +355,9 @@ document.addEventListener('DOMContentLoaded', () => {
           <td style="padding: 12px 16px; color: var(--text-main); max-width: 140px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;" title="${res.admin_nombre || res.admin_id || 'Sin dato'}">
             <i class="fa-solid fa-user-shield" style="color: var(--color-primary); margin-right: 5px; font-size: 0.8rem;"></i>
             ${res.admin_nombre || res.admin_id || '<span style="color:var(--text-muted);font-style:italic;">Sin dato</span>'}
+          </td>
+          <td style="padding: 12px 16px; text-align: center; white-space: nowrap;">
+            ${viewedBadge}
           </td>
           <td style="padding: 12px 16px; text-align: center;">
             <div style="display: flex; gap: 6px; justify-content: center; align-items: center;">
@@ -370,6 +382,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const historyFilterDateFrom = document.getElementById('history-filter-date-from');
   const historyFilterDateTo = document.getElementById('history-filter-date-to');
   const historyFilterUploader = document.getElementById('history-filter-uploader');
+  const historyFilterViewed = document.getElementById('history-filter-viewed');
   const historyClearFiltersBtn = document.getElementById('history-clear-filters-btn');
 
   // Toggle de panel de filtros avanzados
@@ -479,6 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dateFromStr = historyFilterDateFrom ? historyFilterDateFrom.value : '';
     const dateToStr = historyFilterDateTo ? historyFilterDateTo.value : '';
     const selectedUploader = historyFilterUploader ? historyFilterUploader.value : '';
+    const selectedViewed = historyFilterViewed ? historyFilterViewed.value : '';
 
     const dateFrom = dateFromStr ? new Date(dateFromStr + 'T00:00:00') : null;
     const dateTo = dateToStr ? new Date(dateToStr + 'T23:59:59') : null;
@@ -515,7 +529,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // 5. Filtro de Fechas
+      // 5. Filtro Estado de Lectura (Visto / No visto)
+      if (selectedViewed) {
+        const isViewed = !!(res.visto || res.fecha_visto);
+        if (selectedViewed === 'visto' && !isViewed) return false;
+        if (selectedViewed === 'no_visto' && isViewed) return false;
+      }
+
+      // 6. Filtro de Fechas
       if (dateFrom || dateTo) {
         const resDate = parseFlexibleDate(res.fecha_subida);
         if (resDate) {
@@ -537,6 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (historyFilterDateFrom) historyFilterDateFrom.addEventListener('change', applyHistoryFilters);
   if (historyFilterDateTo) historyFilterDateTo.addEventListener('change', applyHistoryFilters);
   if (historyFilterUploader) historyFilterUploader.addEventListener('change', applyHistoryFilters);
+  if (historyFilterViewed) historyFilterViewed.addEventListener('change', applyHistoryFilters);
 
   if (historyClearFiltersBtn) {
     historyClearFiltersBtn.addEventListener('click', () => {
@@ -546,6 +568,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (historyFilterDateFrom) historyFilterDateFrom.value = '';
       if (historyFilterDateTo) historyFilterDateTo.value = '';
       if (historyFilterUploader) historyFilterUploader.value = '';
+      if (historyFilterViewed) historyFilterViewed.value = '';
       applyHistoryFilters();
     });
   }
@@ -1147,15 +1170,29 @@ document.addEventListener('DOMContentLoaded', () => {
       const div = document.createElement('div');
       div.className = 'client-item';
       div.style.cursor = 'default';
-      div.style.borderLeft = '3px solid var(--color-accent)';
       
+      const isViewed = res.visto || res.fecha_visto;
+      div.style.borderLeft = isViewed ? '3px solid #10b981' : '3px solid var(--color-accent)';
+      
+      const viewedBadge = isViewed
+        ? `<span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Visto por el cliente${res.fecha_visto ? ': ' + SirioAuth.formatDate(res.fecha_visto) : ''}">
+            <i class="fa-solid fa-check-double"></i> Visto
+           </span>`
+        : `<span class="badge" style="background: rgba(148, 163, 184, 0.1); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="El cliente aún no ha consultado este examen">
+            <i class="fa-regular fa-clock"></i> No visto
+           </span>`;
+
       div.innerHTML = `
         <div class="client-item-info" style="flex-grow: 1; min-width: 0; padding-right: 10px;">
-          <h4 style="font-size: 0.95rem; font-weight: 600; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;" title="${res.nombre_examen}">
-            <i class="fa-solid fa-file-pdf" style="color: var(--error); margin-right: 6px;"></i> ${res.nombre_examen}
-          </h4>
-          <p style="font-size: 0.75rem; margin-top: 4px; color: var(--text-dark);">
-            <i class="fa-solid fa-calendar"></i> ${SirioAuth.formatDate(res.fecha_subida)} 
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h4 style="font-size: 0.95rem; font-weight: 600; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin: 0; max-width: 100%;" title="${res.nombre_examen}">
+              <i class="fa-solid fa-file-pdf" style="color: var(--error); margin-right: 6px;"></i> ${res.nombre_examen}
+            </h4>
+            ${viewedBadge}
+          </div>
+          <p style="font-size: 0.75rem; margin-top: 4px; color: var(--text-dark); display: flex; gap: 12px; flex-wrap: wrap;">
+            <span><i class="fa-solid fa-calendar"></i> Subido: ${SirioAuth.formatDate(res.fecha_subida)}</span>
+            ${res.fecha_visto ? `<span style="color: #10b981; font-weight: 500;"><i class="fa-solid fa-eye"></i> Visto: ${SirioAuth.formatDate(res.fecha_visto)}</span>` : ''}
           </p>
         </div>
         <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
@@ -1502,20 +1539,39 @@ document.addEventListener('DOMContentLoaded', () => {
     if (addedCount > 0) {
       renderSelectedFiles();
     }
+    pdfInput.value = '';
   }
 
   // Renderizar la lista de archivos seleccionados
   function renderSelectedFiles() {
+    pdfInput.value = '';
     if (selectedFiles.length === 0) {
       fileListContainer.style.display = 'none';
+      fileListContainer.innerHTML = '';
       dropzone.style.display = 'flex';
-      pdfInput.value = '';
       return;
     }
 
-    dropzone.style.display = 'none';
+    // El dropzone no desaparece, permanece visible para permitir seguir arrastrando o agregando archivos
+    dropzone.style.display = 'flex';
     fileListContainer.innerHTML = '';
     fileListContainer.style.display = 'flex';
+
+    // Cabecera informativa de archivos seleccionados
+    const headerDiv = document.createElement('div');
+    headerDiv.style.display = 'flex';
+    headerDiv.style.justifyContent = 'space-between';
+    headerDiv.style.alignItems = 'center';
+    headerDiv.style.margin = '4px 0 2px 0';
+    headerDiv.innerHTML = `
+      <span style="font-size: 0.82rem; font-weight: 600; color: var(--color-primary); display: flex; align-items: center; gap: 6px;">
+        <i class="fa-solid fa-file-circle-check"></i> Archivos listos para publicar (${selectedFiles.length})
+      </span>
+      <span style="font-size: 0.73rem; color: var(--text-muted);">
+        Puedes seguir arrastrando más PDFs arriba
+      </span>
+    `;
+    fileListContainer.appendChild(headerDiv);
 
     selectedFiles.forEach((file, index) => {
       const div = document.createElement('div');
@@ -1527,7 +1583,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <i class="fa-solid fa-file-pdf" style="color: var(--error);"></i>
           <span>${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)</span>
         </span>
-        <button type="button" class="file-remove-btn" data-index="${index}">
+        <button type="button" class="file-remove-btn" data-index="${index}" title="Quitar este archivo">
           <i class="fa-solid fa-trash-can"></i>
         </button>
       `;
@@ -1541,22 +1597,6 @@ document.addEventListener('DOMContentLoaded', () => {
       
       fileListContainer.appendChild(div);
     });
-
-    // Agregar un botón inferior para añadir más archivos
-    const addMoreDiv = document.createElement('div');
-    addMoreDiv.style.textAlign = 'center';
-    addMoreDiv.style.marginTop = '10px';
-    addMoreDiv.innerHTML = `
-      <button type="button" class="btn btn-secondary" style="padding: 6px 14px; font-size: 0.85rem;" id="add-more-files-btn">
-        <i class="fa-solid fa-plus"></i> Anadir mas PDFs
-      </button>
-    `;
-    addMoreDiv.querySelector('#add-more-files-btn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      pdfInput.click();
-    });
-    
-    fileListContainer.appendChild(addMoreDiv);
   }
 
   function resetUploadForm() {

@@ -321,7 +321,8 @@ function handleMockAction(action, data) {
           observaciones: "",
           admin_id: item.admin_id || "",
           admin_nombre: item.admin_nombre || "",
-          retenido: item.retenido || false
+          retenido: item.retenido || false,
+          fecha_visto: item.fecha_visto || ""
         };
         db.Resultados.push(newResult);
         addedIds.push(nextId);
@@ -369,8 +370,13 @@ function handleMockAction(action, data) {
       const idCliente = data.id_usuario;
       const results = db.Resultados.filter(r => r.id_usuario === idCliente && !r.retenido);
       const hasRetained = db.Resultados.some(r => r.id_usuario === idCliente && r.retenido);
-      results.sort((a, b) => new Date(b.fecha_subida) - new Date(a.fecha_subida));
-      return { success: true, results, has_retained: hasRetained };
+      const formattedResults = results.map(r => ({
+        ...r,
+        fecha_visto: r.fecha_visto || "",
+        visto: !!r.fecha_visto
+      }));
+      formattedResults.sort((a, b) => new Date(b.fecha_subida) - new Date(a.fecha_subida));
+      return { success: true, results: formattedResults, has_retained: hasRetained };
     }
 
     case 'deleteResult': {
@@ -531,10 +537,25 @@ function handleMockAction(action, data) {
         nombre_archivo: r.nombre_archivo,
         fecha_subida: r.fecha_subida,
         admin_id: r.admin_id || "",
-        admin_nombre: r.admin_nombre || ""
+        admin_nombre: r.admin_nombre || "",
+        fecha_visto: r.fecha_visto || "",
+        visto: !!r.fecha_visto
       }));
       results.sort((a, b) => new Date(b.fecha_subida) - new Date(a.fecha_subida));
       return { success: true, results };
+    }
+
+    case 'markResultViewed': {
+      const idResultado = data.id_resultado;
+      const result = db.Resultados.find(r => r.id_resultado === idResultado);
+      if (result) {
+        if (!result.fecha_visto) {
+          result.fecha_visto = new Date().toISOString();
+          writeMockDB(db);
+        }
+        return { success: true, message: "Resultado marcado como visto.", fecha_visto: result.fecha_visto };
+      }
+      return { success: false, message: "Resultado no encontrado." };
     }
     
     case 'addAdmin': {
@@ -1035,5 +1056,6 @@ module.exports = {
   getAlertasAdmin: () => callSheetsAPI('getAlertasAdmin'),
   getAlertasCliente: (id_usuario) => callSheetsAPI('getAlertasCliente', { id_usuario }),
   registrarVistaAlerta: (id_alerta, id_usuario) => callSheetsAPI('registrarVistaAlerta', { id_alerta, id_usuario }),
-  deleteAlerta: (id_alerta) => callSheetsAPI('deleteAlerta', { id_alerta })
+  deleteAlerta: (id_alerta) => callSheetsAPI('deleteAlerta', { id_alerta }),
+  markResultViewed: (id_resultado) => callSheetsAPI('markResultViewed', { id_resultado })
 };
