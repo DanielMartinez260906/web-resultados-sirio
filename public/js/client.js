@@ -312,6 +312,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         lastFilteredResults = allResults;
         currentResultsPage = 1;
+        updateUnreadCounter();
         renderResults(allResults);
       } else {
         showGlobalAlert(data.message || 'Error al obtener tus resultados.', 'error');
@@ -350,6 +351,56 @@ document.addEventListener('DOMContentLoaded', () => {
   const RESULTS_PAGE_SIZE = 10;
   let lastFilteredResults = [];
 
+  // Caché de sesión para interpretaciones de SirIA (evita re-analizar si se cierra el modal)
+  const SIRIA_CACHE_KEY = `sirio_ia_cache_${currentUser.id_usuario}`;
+  const iaSessionCache = new Map();
+  try {
+    const rawCache = sessionStorage.getItem(SIRIA_CACHE_KEY);
+    if (rawCache) {
+      const parsed = JSON.parse(rawCache);
+      Object.keys(parsed).forEach(k => iaSessionCache.set(k, parsed[k]));
+    }
+  } catch (_) {}
+
+  function getIaCacheEntry(idResultado) {
+    return idResultado ? iaSessionCache.get(String(idResultado)) || null : null;
+  }
+
+  function saveIaCacheEntry(idResultado, entry) {
+    if (!idResultado) return;
+    iaSessionCache.set(String(idResultado), entry);
+    try {
+      const obj = {};
+      iaSessionCache.forEach((v, k) => { obj[k] = v; });
+      sessionStorage.setItem(SIRIA_CACHE_KEY, JSON.stringify(obj));
+    } catch (_) {}
+  }
+
+  // Fecha de corte: solo marcar como "Sin leer" los resultados publicados a partir de esta actualización
+  const UNREAD_TRACKING_START_MS = new Date('2026-12-02T17:20:00-05:00').getTime();
+
+  function isResultUnreadForClient(res) {
+    if (!res) return false;
+    if (res.visto || res.fecha_visto) return false;
+    if (!res.fecha_subida) return false;
+    const uploadedMs = new Date(res.fecha_subida).getTime();
+    if (isNaN(uploadedMs)) return false;
+    return uploadedMs >= UNREAD_TRACKING_START_MS;
+  }
+
+  // Actualizar contador de resultados sin leer en la barra de filtros
+  function updateUnreadCounter() {
+    const pill = document.getElementById('unread-count-pill');
+    if (!pill) return;
+    const unreadCount = allResults.filter(r => isResultUnreadForClient(r)).length;
+    if (unreadCount > 0) {
+      pill.innerText = unreadCount > 99 ? '99+' : String(unreadCount);
+      pill.style.display = 'inline-block';
+    } else {
+      pill.style.display = 'none';
+    }
+  }
+
   // Renderizar exámenes como tarjetas con paginación
   function renderResults(results) {
     if (!resultsContainer) return;
@@ -360,8 +411,8 @@ document.addEventListener('DOMContentLoaded', () => {
       resultsContainer.innerHTML = `
         <div class="detail-view-placeholder" style="grid-column: 1 / -1; padding: 4rem 1rem;">
           <i class="fa-solid fa-file-waveform" style="font-size: 3rem; color: var(--text-dark); opacity: 0.3; margin-bottom: 1rem;"></i>
-          <h3>No hay Examenes Disponibles</h3>
-          <p>Aun no se han publicado resultados de examenes para tu cuenta. Te notificaremos cuando esten disponibles.</p>
+          <h3>No hay Exámenes Disponibles</h3>
+          <p>No se encontraron resultados con los filtros actuales o aún no se han publicado exámenes para tu cuenta.</p>
         </div>
       `;
       if (pagContainer) pagContainer.innerHTML = '';
@@ -384,19 +435,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     paginatedItems.forEach(res => {
       const card = document.createElement('div');
-      card.className = 'result-card';
+      const isViewed = !!(res.visto || res.fecha_visto);
+      const isUnread = isResultUnreadForClient(res);
+      card.className = `result-card${isUnread ? ' result-card-unread' : ''}`;
+      card.setAttribute('data-result-id', res.id_resultado);
 
       const dateLabel = SirioAuth.formatDate(res.fecha_subida);
       const pdfUrl = getPdfUrl(res.nombre_archivo);
       const isRecibidoHoy = isToday(res.fecha_subida);
+      const hasCachedIa = !!getIaCacheEntry(res.id_resultado);
+
+      const statusBadgeHtml = isViewed
+        ? `<span class="badge-viewed" title="Visto${res.fecha_visto ? ': ' + SirioAuth.formatDate(res.fecha_visto) : ''}"><i class="fa-solid fa-check-double"></i> Visto</span>`
+        : (isUnread
+            ? `<span class="badge-unread" title="Resultado nuevo sin revisar"><i class="fa-solid fa-circle"></i> Sin leer</span>`
+            : '');
 
       card.innerHTML = `
         <div class="result-card-header">
           <div class="result-icon" style="background: rgba(14, 165, 233, 0.1); color: var(--color-primary);">
             <i class="fa-solid fa-file-pdf" style="color: var(--error); font-size: 1.25rem;"></i>
           </div>
-          ${isRecibidoHoy ? '<span class="badge-today"><i class="fa-solid fa-clock"></i> Hoy</span>' : ''}
-          <span class="result-date"><i class="fa-solid fa-calendar-day"></i> ${dateLabel}</span>
+          <div class="result-header-badges" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: 1;">
+            ${statusBadgeHtml}
+            ${isRecibidoHoy ? '<span class="badge-today"><i class="fa-solid fa-clock"></i> Hoy</span>' : ''}
+            <span class="result-date"><i class="fa-solid fa-calendar-day"></i> ${dateLabel}</span>
+          </div>
         </div>
         
         <div class="result-card-body" style="padding-top: 4px;">
@@ -406,14 +470,19 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         
         <div class="result-card-footer" style="flex-wrap: wrap; gap: 8px;">
-          <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary client-view-btn" data-id="${res.id_resultado}" style="flex: 1 1 70px; min-width: 65px;">
+          <button type="button" class="btn btn-secondary client-view-btn" data-id="${res.id_resultado}" style="flex: 1 1 68px; min-width: 65px;" title="Visualizar resultado PDF sin salir del portal">
             <i class="fa-solid fa-eye"></i> Ver
-          </a>
-          <a href="/api/client/download?url=${encodeURIComponent(pdfUrl)}&nombre=${encodeURIComponent(res.nombre_examen)}&id_resultado=${encodeURIComponent(res.id_resultado)}" class="btn btn-primary client-download-btn" data-id="${res.id_resultado}" style="flex: 1 1 100px; min-width: 95px;">
+          </button>
+          <a href="/api/client/download?url=${encodeURIComponent(pdfUrl)}&nombre=${encodeURIComponent(res.nombre_examen)}&id_resultado=${encodeURIComponent(res.id_resultado)}" class="btn btn-primary client-download-btn" data-id="${res.id_resultado}" style="flex: 1 1 92px; min-width: 88px;" title="Descargar PDF">
             <i class="fa-solid fa-circle-down"></i> Descargar
           </a>
-          <button class="btn btn-accent btn-interpret-ia" data-id="${res.id_resultado}" data-archivo="${res.nombre_archivo}" style="flex: 1 1 100%; width: 100%; margin-top: 4px; gap: 6px; justify-content: center; height: 38px; font-size: 0.82rem;">
-            <i class="fa-solid fa-wand-magic-sparkles"></i> Apoyo en Interpretación con SirIA
+          <button type="button" class="btn btn-whatsapp-share client-share-btn" data-id="${res.id_resultado}" style="flex: 1 1 92px; min-width: 88px;" title="Compartir resultado por WhatsApp o aplicaciones">
+            <i class="fa-brands fa-whatsapp"></i> Compartir
+          </button>
+          <button type="button" class="btn btn-accent btn-interpret-ia" data-id="${res.id_resultado}" data-archivo="${res.nombre_archivo}" style="flex: 1 1 100%; width: 100%; margin-top: 2px; gap: 6px; justify-content: center; height: 38px; font-size: 0.82rem;">
+            ${hasCachedIa
+              ? '<i class="fa-solid fa-bolt"></i> Ver Interpretación SirIA (Guardada)'
+              : '<i class="fa-solid fa-wand-magic-sparkles"></i> Apoyo en Interpretación con SirIA'}
           </button>
         </div>
       `;
@@ -545,6 +614,13 @@ document.addEventListener('DOMContentLoaded', () => {
       filtered = filtered.filter(res => isToday(res.fecha_subida));
     }
 
+    // 2.6. Filtrar por sin leer
+    const unreadToggle = document.getElementById('filter-unread-toggle');
+    const isUnreadFilterActive = unreadToggle ? unreadToggle.classList.contains('active-pill') : false;
+    if (isUnreadFilterActive) {
+      filtered = filtered.filter(res => isResultUnreadForClient(res));
+    }
+
     // 3. Ordenar
     if (sortVal === 'date-desc') {
       filtered.sort((a, b) => new Date(b.fecha_subida) - new Date(a.fecha_subida));
@@ -576,12 +652,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const unreadToggle = document.getElementById('filter-unread-toggle');
+  if (unreadToggle) {
+    unreadToggle.addEventListener('click', () => {
+      unreadToggle.classList.toggle('active-pill');
+      filterAndRenderResults();
+    });
+  }
+
   if (clearFiltersBtn) {
     clearFiltersBtn.addEventListener('click', () => {
       if (searchExamInput) searchExamInput.value = '';
       if (filterDateInput) filterDateInput.value = '';
       if (sortOrderSelect) sortOrderSelect.value = 'date-desc';
       if (todayToggle) todayToggle.classList.remove('active-pill');
+      if (unreadToggle) unreadToggle.classList.remove('active-pill');
       filterAndRenderResults();
     });
   }
@@ -611,28 +696,538 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ==========================================================================
-  // LÓGICA DE INTERPRETACIÓN CON IA (GEMINI)
+  // VISOR DE PDF INTEGRADO + COMPARTIR (WHATSAPP / WEB SHARE API)
+  // ==========================================================================
+  const pdfViewerModal = document.getElementById('pdf-viewer-modal');
+  const closePdfViewerModalBtn = document.getElementById('close-pdf-viewer-modal');
+  const closePdfViewerBtn = document.getElementById('close-pdf-viewer-btn');
+  const pdfViewerTitle = document.getElementById('pdf-viewer-title');
+  const pdfViewerDate = document.getElementById('pdf-viewer-date');
+  const pdfViewerExternalLink = document.getElementById('pdf-viewer-external-link');
+  const pdfViewerToolbar = document.getElementById('pdf-viewer-toolbar');
+  const pdfPageInfo = document.getElementById('pdf-page-info');
+  const pdfZoomOutBtn = document.getElementById('pdf-zoom-out');
+  const pdfZoomFitBtn = document.getElementById('pdf-zoom-fit');
+  const pdfZoomInBtn = document.getElementById('pdf-zoom-in');
+  const pdfZoomLabel = document.getElementById('pdf-zoom-label');
+  const pdfPagesContainer = document.getElementById('pdf-pages-container');
+  const pdfViewerIframe = document.getElementById('pdf-viewer-iframe');
+  const pdfViewerLoading = document.getElementById('pdf-viewer-loading');
+  const pdfViewerDownloadBtn = document.getElementById('pdf-viewer-download-btn');
+  const pdfViewerShareBtn = document.getElementById('pdf-viewer-share-btn');
+  const pdfViewerInterpretBtn = document.getElementById('pdf-viewer-interpret-btn');
+
+  // Configurar Worker de PDF.js si está disponible
+  if (typeof window.pdfjsLib !== 'undefined') {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  let activePdfResult = null;
+  let activePdfBlobUrl = null;
+  let activePdfDoc = null;
+  let activePdfZoomFactor = 1.0; // 1.0 = Ajustado exactamente al 100% del ancho de pantalla
+  let pdfLoadingTimeout = null;
+  let pdfViewerReqId = 0;
+  let pdfRenderToken = 0;
+
+  function revokeActivePdfBlob() {
+    if (activePdfBlobUrl) {
+      try { URL.revokeObjectURL(activePdfBlobUrl); } catch (_) {}
+      activePdfBlobUrl = null;
+    }
+  }
+
+  function destroyActivePdfDoc() {
+    if (activePdfDoc) {
+      try { activePdfDoc.destroy(); } catch (_) {}
+      activePdfDoc = null;
+    }
+  }
+
+  function updatePdfZoomLabel() {
+    if (!pdfZoomLabel) return;
+    if (Math.abs(activePdfZoomFactor - 1.0) < 0.01) {
+      pdfZoomLabel.innerText = 'Ajustar';
+    } else {
+      pdfZoomLabel.innerText = `${Math.round(activePdfZoomFactor * 100)}%`;
+    }
+  }
+
+  async function renderAllPdfPages(reqId) {
+    if (!activePdfDoc || !pdfPagesContainer) return;
+    const renderToken = ++pdfRenderToken;
+
+    // Esperar un frame para medir el ancho real disponible del modal
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    if (reqId !== pdfViewerReqId || renderToken !== pdfRenderToken || !activePdfDoc) return;
+
+    const isMobile = window.innerWidth <= 640;
+    const horizontalPadding = isMobile ? 16 : 32;
+    const availableWidth = Math.max(220, (pdfPagesContainer.clientWidth || window.innerWidth) - horizontalPadding);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+    pdfPagesContainer.innerHTML = '';
+    pdfPagesContainer.style.display = 'flex';
+    pdfPagesContainer.style.alignItems = activePdfZoomFactor > 1.01 ? 'flex-start' : 'center';
+
+    const totalPages = activePdfDoc.numPages;
+    if (pdfPageInfo) {
+      pdfPageInfo.innerHTML = `<i class="fa-regular fa-file-lines"></i> ${totalPages} ${totalPages === 1 ? 'página' : 'páginas'}`;
+    }
+    updatePdfZoomLabel();
+
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      if (reqId !== pdfViewerReqId || renderToken !== pdfRenderToken || !activePdfDoc) return;
+
+      const page = await activePdfDoc.getPage(pageNum);
+      if (reqId !== pdfViewerReqId || renderToken !== pdfRenderToken) return;
+
+      const baseViewport = page.getViewport({ scale: 1 });
+      const fitScale = availableWidth / baseViewport.width;
+      const cssScale = fitScale * activePdfZoomFactor;
+      const cssViewport = page.getViewport({ scale: cssScale });
+      const renderViewport = page.getViewport({ scale: cssScale * dpr });
+
+      const pageWrapper = document.createElement('div');
+      pageWrapper.className = 'pdf-page-canvas-wrapper';
+      if (activePdfZoomFactor <= 1.01) {
+        pageWrapper.style.width = '100%';
+        pageWrapper.style.maxWidth = `${Math.floor(cssViewport.width)}px`;
+      } else {
+        pageWrapper.style.width = `${Math.floor(cssViewport.width)}px`;
+        pageWrapper.style.maxWidth = 'none';
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.className = 'pdf-page-canvas';
+      canvas.width = Math.floor(renderViewport.width);
+      canvas.height = Math.floor(renderViewport.height);
+      if (activePdfZoomFactor <= 1.01) {
+        canvas.style.width = '100%';
+        canvas.style.height = 'auto';
+      } else {
+        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+      }
+
+      pageWrapper.appendChild(canvas);
+      if (totalPages > 1) {
+        const badge = document.createElement('span');
+        badge.className = 'pdf-page-num-badge';
+        badge.innerText = `Página ${pageNum} de ${totalPages}`;
+        pageWrapper.appendChild(badge);
+      }
+
+      pdfPagesContainer.appendChild(pageWrapper);
+
+      const ctx = canvas.getContext('2d', { alpha: false });
+      await page.render({
+        canvasContext: ctx,
+        viewport: renderViewport
+      }).promise;
+    }
+
+    if (reqId === pdfViewerReqId && renderToken === pdfRenderToken) {
+      if (pdfViewerLoading) pdfViewerLoading.style.display = 'none';
+      if (pdfViewerToolbar) pdfViewerToolbar.style.display = 'flex';
+    }
+  }
+
+  function showPdfViewerLoadingState() {
+    if (!pdfViewerLoading) return;
+    pdfViewerLoading.innerHTML = `
+      <i class="fa-solid fa-circle-notch fa-spin" style="font-size: 2rem; color: var(--color-primary);"></i>
+      <span style="font-size: 0.88rem; text-align: center;">Cargando vista previa del resultado...</span>
+    `;
+    pdfViewerLoading.style.display = 'flex';
+  }
+
+  function showPdfViewerErrorState(pdfUrl) {
+    if (!pdfViewerLoading) return;
+    pdfViewerLoading.innerHTML = `
+      <i class="fa-solid fa-file-circle-exclamation" style="font-size: 2.2rem; color: #f59e0b;"></i>
+      <span style="font-size: 0.9rem; font-weight: 600; color: var(--text-main); text-align: center;">No se pudo cargar la vista previa aquí</span>
+      <span style="font-size: 0.78rem; color: var(--text-muted); max-width: 320px; text-align: center;">Puedes abrir el documento directamente en una nueva pestaña o descargarlo.</span>
+      <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="margin-top: 6px; gap: 6px; font-size: 0.82rem; padding: 8px 16px;">
+        <i class="fa-solid fa-arrow-up-right-from-square"></i> Abrir PDF en pestaña nueva
+      </a>
+    `;
+    pdfViewerLoading.style.display = 'flex';
+  }
+
+  async function openPdfViewer(res) {
+    if (!res || !pdfViewerModal) return;
+    const reqId = ++pdfViewerReqId;
+    activePdfResult = res;
+    activePdfZoomFactor = 1.0;
+    markResultViewed(res.id_resultado);
+
+    const pdfUrl = getPdfUrl(res.nombre_archivo);
+    const downloadUrl = `${SirioAuth.API_BASE}/api/client/download?url=${encodeURIComponent(pdfUrl)}&nombre=${encodeURIComponent(res.nombre_examen)}&id_resultado=${encodeURIComponent(res.id_resultado)}`;
+
+    if (pdfViewerTitle) {
+      pdfViewerTitle.innerText = res.nombre_examen || 'Resultado de Laboratorio';
+      pdfViewerTitle.title = res.nombre_examen || '';
+    }
+    if (pdfViewerDate) {
+      pdfViewerDate.innerHTML = `<i class="fa-solid fa-calendar-day"></i> ${SirioAuth.formatDate(res.fecha_subida)}`;
+    }
+    if (pdfViewerExternalLink) pdfViewerExternalLink.href = pdfUrl;
+    if (pdfViewerDownloadBtn) pdfViewerDownloadBtn.href = downloadUrl;
+    if (pdfViewerInterpretBtn) {
+      const hasCached = !!getIaCacheEntry(res.id_resultado);
+      pdfViewerInterpretBtn.innerHTML = hasCached
+        ? '<i class="fa-solid fa-bolt"></i> SirIA (Lista)'
+        : '<i class="fa-solid fa-wand-magic-sparkles"></i> SirIA';
+    }
+
+    revokeActivePdfBlob();
+    destroyActivePdfDoc();
+    if (pdfViewerToolbar) pdfViewerToolbar.style.display = 'none';
+    if (pdfPagesContainer) {
+      pdfPagesContainer.innerHTML = '';
+      pdfPagesContainer.style.display = 'none';
+    }
+    if (pdfViewerIframe) {
+      pdfViewerIframe.onload = null;
+      pdfViewerIframe.style.display = 'none';
+      pdfViewerIframe.src = 'about:blank';
+    }
+    showPdfViewerLoadingState();
+    pdfViewerModal.style.display = 'flex';
+
+    try {
+      const fetchTarget = (pdfUrl.startsWith('http://') || pdfUrl.startsWith('https://'))
+        ? downloadUrl
+        : pdfUrl;
+
+      const resp = await fetch(fetchTarget);
+      if (reqId !== pdfViewerReqId) return;
+
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+
+      const arrayBuffer = await resp.arrayBuffer();
+      if (reqId !== pdfViewerReqId) return;
+
+      // Renderizado responsivo 100% adaptado a cualquier pantalla con PDF.js
+      if (typeof window.pdfjsLib !== 'undefined') {
+        try {
+          const loadingTask = window.pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
+          activePdfDoc = await loadingTask.promise;
+          if (reqId !== pdfViewerReqId) {
+            destroyActivePdfDoc();
+            return;
+          }
+          await renderAllPdfPages(reqId);
+          return;
+        } catch (pdfJsErr) {
+          console.warn('PDF.js fallback a visor nativo:', pdfJsErr?.message || pdfJsErr);
+          destroyActivePdfDoc();
+        }
+      }
+
+      // Fallback seguro si PDF.js no está disponible
+      const pdfBlob = new Blob([arrayBuffer], { type: 'application/pdf' });
+      activePdfBlobUrl = URL.createObjectURL(pdfBlob);
+
+      if (pdfLoadingTimeout) clearTimeout(pdfLoadingTimeout);
+      pdfLoadingTimeout = setTimeout(() => {
+        if (reqId === pdfViewerReqId && pdfViewerLoading) {
+          pdfViewerLoading.style.display = 'none';
+        }
+      }, 800);
+
+      if (pdfViewerIframe) {
+        pdfViewerIframe.style.display = 'block';
+        pdfViewerIframe.onload = () => {
+          if (pdfLoadingTimeout) clearTimeout(pdfLoadingTimeout);
+          if (reqId === pdfViewerReqId && pdfViewerLoading) {
+            pdfViewerLoading.style.display = 'none';
+          }
+        };
+        pdfViewerIframe.src = `${activePdfBlobUrl}#view=FitH`;
+      }
+    } catch (err) {
+      if (reqId !== pdfViewerReqId) return;
+      console.error('Error al cargar vista previa del PDF:', err);
+      showPdfViewerErrorState(pdfUrl);
+    }
+  }
+
+  function closePdfViewer() {
+    pdfViewerReqId++;
+    pdfRenderToken++;
+    if (pdfLoadingTimeout) clearTimeout(pdfLoadingTimeout);
+    if (pdfViewerModal) pdfViewerModal.style.display = 'none';
+    if (pdfViewerToolbar) pdfViewerToolbar.style.display = 'none';
+    if (pdfPagesContainer) {
+      pdfPagesContainer.innerHTML = '';
+      pdfPagesContainer.style.display = 'none';
+    }
+    if (pdfViewerIframe) {
+      pdfViewerIframe.onload = null;
+      pdfViewerIframe.style.display = 'none';
+      pdfViewerIframe.src = 'about:blank';
+    }
+    destroyActivePdfDoc();
+    revokeActivePdfBlob();
+    activePdfResult = null;
+  }
+
+  // Controles de Zoom en el Visor PDF
+  if (pdfZoomInBtn) {
+    pdfZoomInBtn.addEventListener('click', () => {
+      if (!activePdfDoc) return;
+      activePdfZoomFactor = Math.min(2.5, Number((activePdfZoomFactor + 0.25).toFixed(2)));
+      renderAllPdfPages(pdfViewerReqId);
+    });
+  }
+
+  if (pdfZoomOutBtn) {
+    pdfZoomOutBtn.addEventListener('click', () => {
+      if (!activePdfDoc) return;
+      activePdfZoomFactor = Math.max(0.6, Number((activePdfZoomFactor - 0.25).toFixed(2)));
+      renderAllPdfPages(pdfViewerReqId);
+    });
+  }
+
+  if (pdfZoomFitBtn) {
+    pdfZoomFitBtn.addEventListener('click', () => {
+      if (!activePdfDoc) return;
+      activePdfZoomFactor = 1.0;
+      renderAllPdfPages(pdfViewerReqId);
+    });
+  }
+
+  // Re-ajustar automáticamente al rotar celular o cambiar tamaño de ventana
+  let pdfResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!activePdfDoc || !pdfViewerModal || pdfViewerModal.style.display !== 'flex') return;
+    if (pdfResizeTimer) clearTimeout(pdfResizeTimer);
+    pdfResizeTimer = setTimeout(() => {
+      renderAllPdfPages(pdfViewerReqId);
+    }, 220);
+  });
+
+  if (closePdfViewerModalBtn) closePdfViewerModalBtn.addEventListener('click', closePdfViewer);
+  if (closePdfViewerBtn) closePdfViewerBtn.addEventListener('click', closePdfViewer);
+  if (pdfViewerModal) {
+    pdfViewerModal.addEventListener('click', (e) => {
+      if (e.target === pdfViewerModal) closePdfViewer();
+    });
+  }
+
+  if (pdfViewerShareBtn) {
+    pdfViewerShareBtn.addEventListener('click', () => {
+      if (activePdfResult) shareResult(activePdfResult, pdfViewerShareBtn);
+    });
+  }
+
+  if (pdfViewerInterpretBtn) {
+    pdfViewerInterpretBtn.addEventListener('click', () => {
+      if (!activePdfResult) return;
+      const target = activePdfResult;
+      closePdfViewer();
+      performInterpretation(target.id_resultado, target.nombre_archivo);
+    });
+  }
+
+  // Compartir resultado: Web Share API con PDF adjunto en móvil o WhatsApp directo
+  async function shareResult(res, triggerBtn = null) {
+    if (!res) return;
+    markResultViewed(res.id_resultado);
+
+    const pdfUrl = getPdfUrl(res.nombre_archivo);
+    const absoluteUrl = (pdfUrl.startsWith('http://') || pdfUrl.startsWith('https://'))
+      ? pdfUrl
+      : `${window.location.origin}${pdfUrl}`;
+    const rawName = (res.nombre_examen || 'resultado_sirio').replace(/[\\/:*?"<>|]/g, '_').trim();
+    const safeFileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+    const shareText = `Hola, te comparto el resultado de laboratorio "${res.nombre_examen}" emitido por Laboratorio Clínico SIRIO.`;
+
+    const originalHtml = triggerBtn ? triggerBtn.innerHTML : null;
+
+    // 1. Intentar Web Share API con archivo PDF real (ideal en celular Android / iOS -> WhatsApp en 1 toque)
+    if (navigator.share && navigator.canShare) {
+      try {
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Preparando...';
+        }
+        const downloadProxyUrl = `${SirioAuth.API_BASE}/api/client/download?url=${encodeURIComponent(pdfUrl)}&nombre=${encodeURIComponent(res.nombre_examen)}&id_resultado=${encodeURIComponent(res.id_resultado)}`;
+        const resp = await fetch(downloadProxyUrl);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const pdfFile = new File([blob], safeFileName, { type: 'application/pdf' });
+          if (navigator.canShare({ files: [pdfFile] })) {
+            await navigator.share({
+              title: res.nombre_examen,
+              text: shareText,
+              files: [pdfFile]
+            });
+            if (triggerBtn) {
+              triggerBtn.disabled = false;
+              triggerBtn.innerHTML = originalHtml;
+            }
+            return;
+          }
+        }
+      } catch (err) {
+        if (triggerBtn) {
+          triggerBtn.disabled = false;
+          triggerBtn.innerHTML = originalHtml;
+        }
+        if (err && err.name === 'AbortError') {
+          return; // El usuario canceló el menú de compartir
+        }
+        console.debug('Web Share con archivo no disponible, usando WhatsApp:', err?.message || err);
+      } finally {
+        if (triggerBtn && triggerBtn.disabled) {
+          triggerBtn.disabled = false;
+          triggerBtn.innerHTML = originalHtml;
+        }
+      }
+    }
+
+    // 2. Fallback rápido y directo hacia WhatsApp (escritorio o navegadores sin compartir archivos)
+    const waMessage = `${shareText}\n\n📄 Ver resultado PDF:\n${absoluteUrl}`;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(waMessage)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    showGlobalAlert('Se abrió WhatsApp con el resultado listo para compartir.', 'success');
+  }
+
+  // ==========================================================================
+  // LÓGICA DE INTERPRETACIÓN CON IA (GEMINI / SIRIA MEJORADA)
   // ==========================================================================
   const interpretModal = document.getElementById('interpret-modal');
+  const interpretModalBox = document.getElementById('interpret-modal-box');
   const closeInterpretModalBtn = document.getElementById('close-interpret-modal');
   const closeInterpretBtn = document.getElementById('close-interpret-btn');
   const interpretLoading = document.getElementById('interpret-loading');
   const interpretResult = document.getElementById('interpret-result');
   const interpretTextContent = document.getElementById('interpret-text-content');
   const printInterpretBtn = document.getElementById('print-interpret-btn');
+  const copyInterpretBtn = document.getElementById('copy-interpret-btn');
+  const interpretCacheBanner = document.getElementById('interpret-cache-banner');
+  const regenerateInterpretBtn = document.getElementById('regenerate-interpret-btn');
+  const siriaLockNotice = document.getElementById('siria-lock-notice');
+  const siriaProgressBar = document.getElementById('siria-progress-bar');
+  const siriaLoadingHeadline = document.getElementById('siria-loading-headline');
   const interpretError = document.getElementById('interpret-error');
   const interpretErrorMsg = document.getElementById('interpret-error-msg');
   const retryInterpretBtn = document.getElementById('retry-interpret-btn');
 
   let activeInterpretationData = null;
-  let lastSelectedInterpretExam = null; // Guarda idResultado y nombreArchivo para reintentar
+  let activeInterpretationPlainText = '';
+  let lastSelectedInterpretExam = null; // Guarda idResultado y nombreArchivo para reintentar/regenerar
+  let isInterpreting = false;
+  let currentInterpretReqId = 0;
+  let siriaStepTimers = [];
 
-  function closeInterpretModal() {
+  const SIRIA_STAGE_HEADLINES = [
+    'Leyendo documento PDF...',
+    'Analizando parámetros y rangos de referencia...',
+    'Correlacionando hallazgos clínicos...',
+    'Redactando informe de apoyo clínico...'
+  ];
+
+  function updateSiriaStepUI(activeStepIdx, markAllDone = false) {
+    const stepEls = document.querySelectorAll('#siria-progress-steps .siria-step-item');
+    stepEls.forEach((el, idx) => {
+      const iconWrap = el.querySelector('.siria-step-icon');
+      el.classList.remove('active', 'done');
+      if (markAllDone || idx < activeStepIdx) {
+        el.classList.add('done');
+        if (iconWrap) iconWrap.innerHTML = '<i class="fa-solid fa-circle-check"></i>';
+      } else if (idx === activeStepIdx) {
+        el.classList.add('active');
+        if (iconWrap) iconWrap.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+      } else {
+        if (iconWrap) iconWrap.innerHTML = '<i class="fa-regular fa-circle"></i>';
+      }
+    });
+
+    if (siriaProgressBar) {
+      const percents = [18, 46, 74, 92];
+      siriaProgressBar.style.width = markAllDone ? '100%' : `${percents[activeStepIdx] || 18}%`;
+    }
+    if (siriaLoadingHeadline) {
+      siriaLoadingHeadline.innerText = markAllDone
+        ? '¡Informe clínico listo!'
+        : (SIRIA_STAGE_HEADLINES[activeStepIdx] || 'SirIA está analizando el examen...');
+    }
+  }
+
+  function startSiriaProgressSteps() {
+    stopSiriaProgressSteps(false);
+    updateSiriaStepUI(0, false);
+    siriaStepTimers.push(setTimeout(() => updateSiriaStepUI(1, false), 2200));
+    siriaStepTimers.push(setTimeout(() => updateSiriaStepUI(2, false), 5200));
+    siriaStepTimers.push(setTimeout(() => updateSiriaStepUI(3, false), 8800));
+  }
+
+  function stopSiriaProgressSteps(completed = false) {
+    siriaStepTimers.forEach(t => clearTimeout(t));
+    siriaStepTimers = [];
+    if (completed) {
+      updateSiriaStepUI(4, true);
+    }
+  }
+
+  function flashSiriaLockProtection() {
+    if (siriaLockNotice) {
+      siriaLockNotice.style.display = 'inline-block';
+    }
+    if (interpretModalBox) {
+      interpretModalBox.classList.remove('siria-shake-guard');
+      void interpretModalBox.offsetWidth;
+      interpretModalBox.classList.add('siria-shake-guard');
+    }
+  }
+
+  function closeInterpretModal(force = false) {
+    if (isInterpreting && !force) {
+      const confirmClose = confirm('SirIA está analizando este examen en este momento. ¿Seguro que deseas cancelar y cerrar esta ventana?');
+      if (!confirmClose) return;
+      currentInterpretReqId++; // Invalidar respuesta en vuelo
+      isInterpreting = false;
+      stopSiriaProgressSteps(false);
+    }
     if (interpretModal) interpretModal.style.display = 'none';
   }
 
-  if (closeInterpretModalBtn) closeInterpretModalBtn.addEventListener('click', closeInterpretModal);
-  if (closeInterpretBtn) closeInterpretBtn.addEventListener('click', closeInterpretModal);
+  if (closeInterpretModalBtn) closeInterpretModalBtn.addEventListener('click', () => closeInterpretModal(false));
+  if (closeInterpretBtn) closeInterpretBtn.addEventListener('click', () => closeInterpretModal(false));
+
+  // Protección contra clic accidental fuera del modal durante el análisis
+  if (interpretModal) {
+    interpretModal.addEventListener('click', (e) => {
+      if (e.target === interpretModal) {
+        if (isInterpreting) {
+          flashSiriaLockProtection();
+          return;
+        }
+        closeInterpretModal(true);
+      }
+    });
+  }
+
+  // Soporte de tecla Escape para visor PDF (sin cerrar SirIA si está analizando)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (pdfViewerModal && pdfViewerModal.style.display === 'flex') {
+        closePdfViewer();
+      } else if (interpretModal && interpretModal.style.display === 'flex') {
+        if (isInterpreting) {
+          flashSiriaLockProtection();
+        } else {
+          closeInterpretModal(true);
+        }
+      }
+    }
+  });
 
   if (printInterpretBtn) {
     printInterpretBtn.addEventListener('click', () => {
@@ -642,31 +1237,146 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Convertir texto markdown de SirIA a texto limpio para pegar en historia clínica
+  function markdownToCleanPlainText(mdText) {
+    if (!mdText) return '';
+    return mdText
+      .replace(/^---+$/gm, '----------------------------------------')
+      .replace(/^#{1,3}\s+/gm, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/\*(.+?)\*/g, '$1')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
 
-  // Cerrar haciendo clic fuera del contenido
-  window.addEventListener('click', (e) => {
-    if (e.target === interpretModal) {
-      closeInterpretModal();
+  // Botón Copiar Texto del análisis con SirIA
+  if (copyInterpretBtn) {
+    copyInterpretBtn.addEventListener('click', async () => {
+      const textToCopy = activeInterpretationPlainText || (interpretTextContent ? interpretTextContent.innerText : '');
+      if (!textToCopy) return;
+
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(textToCopy);
+          copied = true;
+        }
+      } catch (_) {}
+
+      if (!copied) {
+        try {
+          const tempArea = document.createElement('textarea');
+          tempArea.value = textToCopy;
+          tempArea.style.position = 'fixed';
+          tempArea.style.opacity = '0';
+          document.body.appendChild(tempArea);
+          tempArea.select();
+          copied = document.execCommand('copy');
+          document.body.removeChild(tempArea);
+        } catch (_) {}
+      }
+
+      if (copied) {
+        const prevHtml = copyInterpretBtn.innerHTML;
+        copyInterpretBtn.innerHTML = '<i class="fa-solid fa-check"></i> ¡Copiado!';
+        copyInterpretBtn.style.background = 'rgba(16, 185, 129, 0.18)';
+        copyInterpretBtn.style.color = '#34d399';
+        copyInterpretBtn.style.borderColor = 'rgba(16, 185, 129, 0.45)';
+        showGlobalAlert('Análisis de SirIA copiado al portapapeles. Listo para pegar en tu historia clínica.', 'success');
+        setTimeout(() => {
+          copyInterpretBtn.innerHTML = prevHtml;
+          copyInterpretBtn.style.background = '';
+          copyInterpretBtn.style.color = '';
+          copyInterpretBtn.style.borderColor = '';
+        }, 2500);
+      } else {
+        showGlobalAlert('No se pudo copiar automáticamente. Selecciona el texto manualmente.', 'error');
+      }
+    });
+  }
+
+  if (regenerateInterpretBtn) {
+    regenerateInterpretBtn.addEventListener('click', () => {
+      if (lastSelectedInterpretExam) {
+        performInterpretation(lastSelectedInterpretExam.idResultado, lastSelectedInterpretExam.nombreArchivo, true);
+      }
+    });
+  }
+
+  function formatInterpretationHtml(rawText) {
+    return rawText
+      .replace(/^---+$/gm, '<hr style="border:none;border-top:1px solid var(--border-light);margin:1rem 0;">')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      .replace(/^###\s+(.+)$/gm, '<p style="font-weight:700;font-size:1rem;margin:1rem 0 0.4rem;color:var(--color-accent);">$1</p>')
+      .replace(/^##\s+(.+)$/gm,  '<p style="font-weight:700;font-size:1rem;margin:1rem 0 0.4rem;color:var(--color-accent);">$1</p>')
+      .replace(/^#\s+(.+)$/gm,   '<p style="font-weight:700;font-size:1.05rem;margin:1rem 0 0.4rem;color:var(--color-accent);">$1</p>')
+      .split(/\n{2,}/)
+      .map(block => {
+        block = block.trim();
+        if (!block) return '';
+        if (block.startsWith('<hr') || block.startsWith('<p style')) return block;
+        return '<p style="margin:0 0 0.75rem;">' + block.replace(/\n/g, '<br>') + '</p>';
+      })
+      .join('');
+  }
+
+  function updateCardIaButtonLabel(idResultado) {
+    if (!resultsContainer || !idResultado) return;
+    const btn = resultsContainer.querySelector(`.btn-interpret-ia[data-id="${idResultado}"]`);
+    if (btn) {
+      btn.innerHTML = '<i class="fa-solid fa-bolt"></i> Ver Interpretación SirIA (Guardada)';
     }
-  });
+  }
 
-  // Función para solicitar la interpretación y manejar las vistas (Carga, Resultado, Error)
-  async function performInterpretation(idResultado, nombreArchivo) {
+  // Función para solicitar la interpretación y manejar las vistas (Caché, Carga, Resultado, Error)
+  async function performInterpretation(idResultado, nombreArchivo, forceRegenerate = false) {
     if (!idResultado || !nombreArchivo) return;
 
-    // Guardar para posibles reintentos
     lastSelectedInterpretExam = { idResultado, nombreArchivo };
 
-    // Resetear datos de impresión
-    activeInterpretationData = null;
-    if (printInterpretBtn) printInterpretBtn.style.display = 'none';
+    // 1. Verificar caché de sesión para apertura instantánea
+    if (!forceRegenerate) {
+      const cached = getIaCacheEntry(idResultado);
+      if (cached && cached.formattedHtml) {
+        isInterpreting = false;
+        stopSiriaProgressSteps(false);
+        activeInterpretationData = cached.printData;
+        activeInterpretationPlainText = cached.plainText || markdownToCleanPlainText(cached.rawText || '');
 
-    // Mostrar pantalla de carga y ocultar el resto
+        if (interpretModal) interpretModal.style.display = 'flex';
+        if (interpretLoading) interpretLoading.style.display = 'none';
+        if (interpretError) interpretError.style.display = 'none';
+        if (interpretResult) interpretResult.style.display = 'block';
+        if (interpretCacheBanner) interpretCacheBanner.style.display = 'flex';
+        if (interpretTextContent) {
+          interpretTextContent.style.whiteSpace = 'normal';
+          interpretTextContent.innerHTML = cached.formattedHtml;
+        }
+        if (printInterpretBtn) printInterpretBtn.style.display = 'inline-flex';
+        if (copyInterpretBtn) copyInterpretBtn.style.display = 'inline-flex';
+        return;
+      }
+    }
+
+    // 2. Nueva solicitud a SirIA con micro-estados animados y protección contra cierre
+    const reqId = ++currentInterpretReqId;
+    isInterpreting = true;
+    activeInterpretationData = null;
+    activeInterpretationPlainText = '';
+
+    if (printInterpretBtn) printInterpretBtn.style.display = 'none';
+    if (copyInterpretBtn) copyInterpretBtn.style.display = 'none';
+    if (interpretCacheBanner) interpretCacheBanner.style.display = 'none';
+    if (siriaLockNotice) siriaLockNotice.style.display = 'none';
+
     if (interpretModal) interpretModal.style.display = 'flex';
     if (interpretLoading) interpretLoading.style.display = 'flex';
     if (interpretResult) interpretResult.style.display = 'none';
     if (interpretError) interpretError.style.display = 'none';
     if (interpretTextContent) interpretTextContent.innerHTML = '';
+
+    startSiriaProgressSteps();
 
     try {
       const response = await fetch(`${SirioAuth.API_BASE}/api/client/interpret-exam`, {
@@ -683,41 +1393,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const data = await response.json();
 
+      // Si el usuario cerró/canceló manualmente esta solicitud, ignorar
+      if (reqId !== currentInterpretReqId) return;
+
+      isInterpreting = false;
+
       if (data.success) {
-        if (interpretLoading) interpretLoading.style.display = 'none';
-        if (interpretResult) interpretResult.style.display = 'block';
+        stopSiriaProgressSteps(true);
 
-        let formattedText = '';
-        // Renderizar markdown a HTML completo
-        if (interpretTextContent) {
-          formattedText = data.interpretation
-            // Separadores ---
-            .replace(/^---+$/gm, '<hr style="border:none;border-top:1px solid var(--border-light);margin:1rem 0;">')
-            // Negritas **texto**
-            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-            // Itálicas *texto*
-            .replace(/\*(.+?)\*/g, '<em>$1</em>')
-            // Encabezados ### -> strong con margen
-            .replace(/^###\s+(.+)$/gm, '<p style="font-weight:700;font-size:1rem;margin:1rem 0 0.4rem;color:var(--color-accent);">$1</p>')
-            .replace(/^##\s+(.+)$/gm,  '<p style="font-weight:700;font-size:1rem;margin:1rem 0 0.4rem;color:var(--color-accent);">$1</p>')
-            .replace(/^#\s+(.+)$/gm,   '<p style="font-weight:700;font-size:1.05rem;margin:1rem 0 0.4rem;color:var(--color-accent);">$1</p>')
-            // Párrafos: bloques separados por línea en blanco
-            .split(/\n{2,}/)
-            .map(block => {
-              block = block.trim();
-              if (!block) return '';
-              // Si ya es HTML (hr o p con estilo), no envolver
-              if (block.startsWith('<hr') || block.startsWith('<p style')) return block;
-              // Convertir saltos de línea simples en <br>
-              return '<p style="margin:0 0 0.75rem;">' + block.replace(/\n/g, '<br>') + '</p>';
-            })
-            .join('');
+        const formattedText = formatInterpretationHtml(data.interpretation);
+        const plainText = markdownToCleanPlainText(data.interpretation);
+        activeInterpretationPlainText = plainText;
 
-          interpretTextContent.style.whiteSpace = 'normal';
-          interpretTextContent.innerHTML = formattedText;
-        }
-
-        // Guardar datos para impresión (SOLO la clínica, sin datos de pacientes como código/nombre!)
         const resultObject = allResults.find(r => r.id_resultado === idResultado);
         activeInterpretationData = {
           fecha: new Date().toLocaleString('es-CO'),
@@ -728,9 +1415,30 @@ document.addEventListener('DOMContentLoaded', () => {
           analisis_html: formattedText
         };
 
-        if (printInterpretBtn) printInterpretBtn.style.display = 'inline-flex';
+        // Guardar en caché de sesión
+        saveIaCacheEntry(idResultado, {
+          rawText: data.interpretation,
+          plainText,
+          formattedHtml: formattedText,
+          printData: activeInterpretationData,
+          savedAt: Date.now()
+        });
+        updateCardIaButtonLabel(idResultado);
+
+        // Breve transición visual para que el cliente perciba la finalización del 100%
+        setTimeout(() => {
+          if (reqId !== currentInterpretReqId) return;
+          if (interpretLoading) interpretLoading.style.display = 'none';
+          if (interpretResult) interpretResult.style.display = 'block';
+          if (interpretTextContent) {
+            interpretTextContent.style.whiteSpace = 'normal';
+            interpretTextContent.innerHTML = formattedText;
+          }
+          if (printInterpretBtn) printInterpretBtn.style.display = 'inline-flex';
+          if (copyInterpretBtn) copyInterpretBtn.style.display = 'inline-flex';
+        }, 320);
       } else {
-        // Mostrar error en la tarjeta con el mensaje real del servidor
+        stopSiriaProgressSteps(false);
         if (interpretLoading) interpretLoading.style.display = 'none';
         if (interpretError) {
           interpretError.style.display = 'flex';
@@ -740,7 +1448,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     } catch (error) {
-      // Mostrar error de conexión/red en la tarjeta
+      if (reqId !== currentInterpretReqId) return;
+      isInterpreting = false;
+      stopSiriaProgressSteps(false);
       if (interpretLoading) interpretLoading.style.display = 'none';
       if (interpretError) {
         interpretError.style.display = 'flex';
@@ -752,9 +1462,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Marcar resultado como visto por el cliente
+  // Marcar resultado como visto por el cliente (actualiza estado local, badge visual y servidor)
   async function markResultViewed(idResultado) {
     if (!idResultado) return;
+
+    const nowIso = new Date().toISOString();
+    const targetRes = allResults.find(r => r.id_resultado === idResultado);
+    if (targetRes && !(targetRes.visto || targetRes.fecha_visto)) {
+      targetRes.visto = true;
+      targetRes.fecha_visto = nowIso;
+      updateUnreadCounter();
+
+      // Actualizar badge de la tarjeta en vivo sin perder el scroll
+      if (resultsContainer) {
+        const cardEl = resultsContainer.querySelector(`.result-card[data-result-id="${idResultado}"]`);
+        if (cardEl) {
+          cardEl.classList.remove('result-card-unread');
+          const unreadBadge = cardEl.querySelector('.badge-unread');
+          const viewedHtml = `<span class="badge-viewed" title="Visto: ${SirioAuth.formatDate(nowIso)}"><i class="fa-solid fa-check-double"></i> Visto</span>`;
+          if (unreadBadge) {
+            unreadBadge.outerHTML = viewedHtml;
+          } else if (!cardEl.querySelector('.badge-viewed')) {
+            const badgesWrap = cardEl.querySelector('.result-header-badges');
+            if (badgesWrap) badgesWrap.insertAdjacentHTML('afterbegin', viewedHtml);
+          }
+        }
+      }
+    }
+
     try {
       fetch(`${SirioAuth.API_BASE}/api/client/mark-viewed`, {
         method: 'POST',
@@ -764,12 +1499,31 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (_) {}
   }
 
-  // Delegación de eventos para interacción con resultados (Ver, Descargar, Interpretar)
+  // Delegación de eventos para interacción con resultados (Ver en Modal, Descargar, Compartir, Interpretar)
   if (resultsContainer) {
     resultsContainer.addEventListener('click', (e) => {
-      const viewOrDownloadBtn = e.target.closest('.client-view-btn, .client-download-btn');
-      if (viewOrDownloadBtn && viewOrDownloadBtn.dataset.id) {
-        markResultViewed(viewOrDownloadBtn.dataset.id);
+      const viewBtn = e.target.closest('.client-view-btn');
+      if (viewBtn && viewBtn.dataset.id) {
+        const resObj = allResults.find(r => r.id_resultado === viewBtn.dataset.id);
+        if (resObj) {
+          openPdfViewer(resObj);
+        }
+        return;
+      }
+
+      const shareBtn = e.target.closest('.client-share-btn');
+      if (shareBtn && shareBtn.dataset.id) {
+        const resObj = allResults.find(r => r.id_resultado === shareBtn.dataset.id);
+        if (resObj) {
+          shareResult(resObj, shareBtn);
+        }
+        return;
+      }
+
+      const downloadBtn = e.target.closest('.client-download-btn');
+      if (downloadBtn && downloadBtn.dataset.id) {
+        markResultViewed(downloadBtn.dataset.id);
+        return;
       }
 
       const btn = e.target.closest('.btn-interpret-ia');
@@ -790,7 +1544,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (retryInterpretBtn) {
     retryInterpretBtn.addEventListener('click', () => {
       if (lastSelectedInterpretExam) {
-        performInterpretation(lastSelectedInterpretExam.idResultado, lastSelectedInterpretExam.nombreArchivo);
+        performInterpretation(lastSelectedInterpretExam.idResultado, lastSelectedInterpretExam.nombreArchivo, true);
       }
     });
   }
@@ -861,6 +1615,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           // Volver a renderizar los resultados manteniendo la página activa
+          updateUnreadCounter();
           filterAndRenderResults(true);
           showGlobalAlert('Tus resultados se han actualizado automáticamente.', 'success');
         }
@@ -947,6 +1702,10 @@ document.addEventListener('DOMContentLoaded', () => {
         customCategories = data.categorias_adicionales || [];
         initCategories();
         renderPortafolioTable();
+        // Refrescar precios y tubos en el asistente de Ingresar Paciente si ya cargó el portafolio
+        if (typeof clearPortafolioMatchCache === 'function') clearPortafolioMatchCache();
+        if (typeof renderIngresarExams === 'function') renderIngresarExams();
+        if (typeof updateIngresarSelectedPills === 'function') updateIngresarSelectedPills();
       } else {
         throw new Error('Portafolio vacío o sin datos');
       }
@@ -1298,6 +2057,169 @@ document.addEventListener('DOMContentLoaded', () => {
     ingresarVetInput.value = currentUser.nombre;
   }
 
+  // ── ASISTENTE INTELIGENTE: EMPAREJADOR CON PORTAFOLIO (TUBOS Y PRECIOS) ──
+  const portafolioMatchCache = new Map();
+  function clearPortafolioMatchCache() {
+    portafolioMatchCache.clear();
+  }
+
+  function normalizeExamStr(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function formatCOP(amount) {
+    return new Intl.NumberFormat('es-CO', {
+      style: 'currency',
+      currency: 'COP',
+      maximumFractionDigits: 0
+    }).format(Number(amount) || 0);
+  }
+
+  function findPortafolioExamInfo(examName) {
+    if (!examName || !allExams || allExams.length === 0) return null;
+    if (portafolioMatchCache.has(examName)) return portafolioMatchCache.get(examName);
+
+    const normTarget = normalizeExamStr(examName);
+    const targetBase = normalizeExamStr(examName.split('(')[0]);
+    const targetNoPerfil = targetBase.replace(/^perfil\s+/, '').trim();
+    const targetTokens = new Set(targetNoPerfil.split(' ').filter(t => t.length > 1 || /^\d+$/.test(t)));
+
+    let bestMatch = null;
+    let bestScore = 0;
+
+    for (const item of allExams) {
+      const normItem = normalizeExamStr(item.examen);
+      const itemBase = normalizeExamStr(item.examen.split('(')[0]);
+      const itemNoPerfil = itemBase.replace(/^perfil\s+/, '').trim();
+
+      // 1. Coincidencia exacta
+      if (normTarget === normItem) {
+        bestMatch = item;
+        bestScore = 100;
+        break;
+      }
+
+      // 2. Coincidencia exacta de nombre base (antes de paréntesis, ignorando prefijo "perfil")
+      if (targetBase && itemBase && (targetBase === itemBase || targetNoPerfil === itemNoPerfil)) {
+        if (95 > bestScore) {
+          bestMatch = item;
+          bestScore = 95;
+        }
+        continue;
+      }
+
+      // 3. Casos especiales frecuentes (ej: Hemograma automatizado -> Hemograma)
+      if (targetNoPerfil.startsWith('hemograma') && itemNoPerfil.startsWith('hemograma')) {
+        if (90 > bestScore) {
+          bestMatch = item;
+          bestScore = 90;
+        }
+        continue;
+      }
+
+      // 4. Contención directa del nombre base
+      if (targetNoPerfil.length >= 6 && itemNoPerfil.length >= 6 &&
+         (itemNoPerfil.includes(targetNoPerfil) || targetNoPerfil.includes(itemNoPerfil))) {
+        const ratio = Math.min(targetNoPerfil.length, itemNoPerfil.length) / Math.max(targetNoPerfil.length, itemNoPerfil.length);
+        const score = 70 + ratio * 20;
+        if (score > bestScore) {
+          bestMatch = item;
+          bestScore = score;
+        }
+        continue;
+      }
+
+      // 5. Similitud por tokens
+      const itemTokens = new Set(itemNoPerfil.split(' ').filter(t => t.length > 1 || /^\d+$/.test(t)));
+      if (targetTokens.size > 0 && itemTokens.size > 0) {
+        let overlap = 0;
+        targetTokens.forEach(t => { if (itemTokens.has(t)) overlap++; });
+        const score = (overlap / Math.max(targetTokens.size, itemTokens.size)) * 85;
+        if (score >= 58 && score > bestScore) {
+          bestMatch = item;
+          bestScore = score;
+        }
+      }
+    }
+
+    const result = bestScore >= 58 ? bestMatch : null;
+    portafolioMatchCache.set(examName, result);
+    return result;
+  }
+
+  // ── ASISTENTE INTELIGENTE: HISTORIAL RÁPIDO (MÉDICO Y QUIÉN DILIGENCIA) ──
+  const RECENT_MEDICOS_KEY = `sirio_recent_medicos_${currentUser.id_usuario}`;
+  const RECENT_QUIEN_KEY = `sirio_recent_quien_${currentUser.id_usuario}`;
+
+  function getRecentNames(storageKey) {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && x.trim()) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveRecentName(storageKey, value) {
+    const clean = (value || '').trim();
+    if (!clean) return;
+    const list = getRecentNames(storageKey).filter(item => item.toLowerCase() !== clean.toLowerCase());
+    list.unshift(clean);
+    const trimmed = list.slice(0, 6);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(trimmed));
+    } catch (_) {}
+  }
+
+  function renderQuickFillChips(storageKey, chipsContainerId, datalistId, inputId) {
+    const chipsContainer = document.getElementById(chipsContainerId);
+    const datalist = document.getElementById(datalistId);
+    const inputEl = document.getElementById(inputId);
+    const list = getRecentNames(storageKey);
+
+    if (datalist) {
+      datalist.innerHTML = list.map(name => `<option value="${name.replace(/"/g, '&quot;')}"></option>`).join('');
+    }
+
+    if (!chipsContainer || !inputEl) return;
+    if (list.length === 0) {
+      chipsContainer.style.display = 'none';
+      chipsContainer.innerHTML = '';
+      return;
+    }
+
+    chipsContainer.style.display = 'flex';
+    chipsContainer.innerHTML = `
+      <span class="quick-fill-label"><i class="fa-solid fa-clock-rotate-left"></i> Recientes:</span>
+      ${list.slice(0, 4).map(name => `
+        <button type="button" class="quick-fill-chip" data-val="${name.replace(/"/g, '&quot;')}" title="Completar con ${name.replace(/"/g, '&quot;')}">
+          <i class="fa-solid fa-user-check"></i> ${name}
+        </button>
+      `).join('')}
+    `;
+
+    chipsContainer.querySelectorAll('.quick-fill-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        inputEl.value = chip.getAttribute('data-val') || '';
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        inputEl.focus();
+      });
+    });
+  }
+
+  function initRecentQuickFills() {
+    renderQuickFillChips(RECENT_MEDICOS_KEY, 'recent-medicos-chips', 'recent-medicos-datalist', 'ingresar-medico');
+    renderQuickFillChips(RECENT_QUIEN_KEY, 'recent-quien-chips', 'recent-quien-datalist', 'ingresar-quien');
+  }
+  initRecentQuickFills();
+
   function renderIngresarExams() {
     const listContainer = document.getElementById('ingresar-exam-list');
     const searchInput = document.getElementById('search-ingresar-exam');
@@ -1324,10 +2246,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     listContainer.innerHTML = listToRender.map(examName => {
       const isChecked = selectedIngresarExams.has(examName);
+      const info = findPortafolioExamInfo(examName);
+      const priceTag = info && info.precio
+        ? `<span style="font-size: 0.74rem; font-weight: 700; color: var(--color-accent); background: rgba(212, 175, 55, 0.1); border: 1px solid rgba(212, 175, 55, 0.25); padding: 2px 7px; border-radius: 5px; white-space: nowrap;">${formatCOP(info.precio)}</span>`
+        : '';
+      const tubeTag = info && info.recipiente ? getRecipientBadge(info.recipiente) : '';
+      const metaRow = (priceTag || tubeTag)
+        ? `<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px;">${priceTag}${tubeTag}</div>`
+        : '';
+
       return `
-        <label style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.03); border-radius: 6px; border: 1px solid var(--border-light); cursor: pointer; transition: all 0.2s;" class="ingresar-exam-row">
-          <span style="font-size: 0.85rem; color: var(--text-main); font-weight: 500; padding-right: 15px;">${examName}</span>
-          <input type="checkbox" class="ingresar-exam-cb" data-name="${examName}" ${isChecked ? 'checked' : ''} style="width: 18px; height: 18px; cursor: pointer;">
+        <label style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: ${isChecked ? 'rgba(14, 165, 233, 0.08)' : 'rgba(255,255,255,0.03)'}; border-radius: 8px; border: 1px solid ${isChecked ? 'rgba(14, 165, 233, 0.4)' : 'var(--border-light)'}; cursor: pointer; transition: all 0.2s;" class="ingresar-exam-row">
+          <div style="flex: 1; min-width: 0;">
+            <span style="font-size: 0.85rem; color: var(--text-main); font-weight: 500; display: block; line-height: 1.35;">${examName}</span>
+            ${metaRow}
+          </div>
+          <input type="checkbox" class="ingresar-exam-cb" data-name="${examName.replace(/"/g, '&quot;')}" ${isChecked ? 'checked' : ''} style="width: 18px; height: 18px; cursor: pointer; flex-shrink: 0; accent-color: var(--color-primary);">
         </label>
       `;
     }).join('');
@@ -1340,32 +2274,188 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           selectedIngresarExams.delete(name);
         }
+        const row = cb.closest('.ingresar-exam-row');
+        if (row) {
+          row.style.background = cb.checked ? 'rgba(14, 165, 233, 0.08)' : 'rgba(255,255,255,0.03)';
+          row.style.borderColor = cb.checked ? 'rgba(14, 165, 233, 0.4)' : 'var(--border-light)';
+        }
         updateIngresarSelectedPills();
       });
     });
   }
 
+  function getSelectedExamsPricingAndTubes() {
+    let total = 0;
+    let pricedCount = 0;
+    const tubosSet = new Set();
+
+    selectedIngresarExams.forEach(examName => {
+      const info = findPortafolioExamInfo(examName);
+      if (info) {
+        if (info.precio) {
+          total += Number(info.precio) || 0;
+          pricedCount++;
+        }
+        if (info.recipiente && info.recipiente.trim()) {
+          tubosSet.add(info.recipiente.trim());
+        }
+      }
+    });
+
+    return { total, pricedCount, tubos: [...tubosSet] };
+  }
+
   function updateIngresarSelectedPills() {
     const container = document.getElementById('ingresar-selected-exams-pills');
     const countSpan = document.getElementById('ingresar-selected-count');
+    const totalBadge = document.getElementById('ingresar-total-badge');
+    const totalValEl = document.getElementById('ingresar-total-estimado');
+    const tubosSummary = document.getElementById('ingresar-tubos-summary');
+    const tubosBadges = document.getElementById('ingresar-tubos-badges');
     if (!container) return;
 
-    countSpan.innerText = selectedIngresarExams.size;
+    if (countSpan) countSpan.innerText = selectedIngresarExams.size;
 
     if (selectedIngresarExams.size === 0) {
       container.innerHTML = `<span style="font-size: 0.8rem; color: var(--text-dark);">Ningún examen seleccionado. Agregue exámenes arriba.</span>`;
+      if (totalBadge) totalBadge.style.display = 'none';
+      if (tubosSummary) tubosSummary.style.display = 'none';
       if (typeof saveFormDraft === 'function') saveFormDraft();
       return;
     }
 
-    container.innerHTML = [...selectedIngresarExams].map(examName => `
-      <span style="font-size: 0.76rem; font-weight: 600; color: var(--color-accent); background: rgba(14, 165, 233, 0.1); border: 1px solid rgba(14, 165, 233, 0.2); padding: 5px 12px; border-radius: 20px; display: inline-flex; align-items: center; gap: 6px;">
-        ${examName}
-        <i class="fa-solid fa-circle-xmark" style="cursor: pointer; opacity: 0.7;" onclick="removeIngresarExam('${examName.replace(/'/g, "\\'")}')"></i>
-      </span>
-    `).join('');
+    container.innerHTML = [...selectedIngresarExams].map(examName => {
+      const info = findPortafolioExamInfo(examName);
+      const priceInline = info && info.precio ? ` <span style="opacity: 0.85; font-weight: 700;">(${formatCOP(info.precio)})</span>` : '';
+      return `
+        <span style="font-size: 0.76rem; font-weight: 600; color: var(--color-accent); background: rgba(14, 165, 233, 0.1); border: 1px solid rgba(14, 165, 233, 0.25); padding: 5px 12px; border-radius: 20px; display: inline-flex; align-items: center; gap: 6px;">
+          <span>${examName}${priceInline}</span>
+          <i class="fa-solid fa-circle-xmark" style="cursor: pointer; opacity: 0.75; flex-shrink: 0;" onclick="removeIngresarExam('${examName.replace(/'/g, "\\'")}')"></i>
+        </span>
+      `;
+    }).join('');
+
+    const { total, pricedCount, tubos } = getSelectedExamsPricingAndTubes();
+    if (totalBadge && totalValEl) {
+      if (pricedCount > 0) {
+        totalValEl.innerText = formatCOP(total);
+        totalBadge.style.display = 'inline-flex';
+      } else {
+        totalBadge.style.display = 'none';
+      }
+    }
+
+    if (tubosSummary && tubosBadges) {
+      if (tubos.length > 0) {
+        tubosBadges.innerHTML = tubos.map(t => getRecipientBadge(t)).join('');
+        tubosSummary.style.display = 'block';
+      } else {
+        tubosSummary.style.display = 'none';
+      }
+    }
 
     if (typeof saveFormDraft === 'function') saveFormDraft();
+  }
+
+  // ── ASISTENTE INTELIGENTE: RESUMEN DE CONFIRMACIÓN (PASO 3) ──
+  function renderIngresarResumenConfirmacion() {
+    const bodyEl = document.getElementById('ingresar-resumen-body');
+    if (!bodyEl) return;
+
+    const medico = document.getElementById('ingresar-medico')?.value.trim() || 'No indicado';
+    const propietario = document.getElementById('ingresar-propietario')?.value.trim() || 'No indicado';
+    const paciente = document.getElementById('ingresar-paciente-hc')?.value.trim() || 'No indicado';
+    const especie = document.getElementById('ingresar-especie')?.value || '-';
+    const raza = document.getElementById('ingresar-raza')?.value || '-';
+    const edad = document.getElementById('ingresar-edad')?.value || '-';
+    const sexo = document.getElementById('ingresar-sexo')?.value || '-';
+
+    const muestras = Array.from(document.querySelectorAll('input[name="ingresar-muestra"]:checked')).map(cb => cb.value);
+    const otros = document.getElementById('ingresar-otros')?.value.trim() || '';
+    const obs = document.getElementById('ingresar-observaciones')?.value.trim() || '';
+    const esHabitual = document.getElementById('ingresar-dir-habitual')?.checked;
+    const direccion = esHabitual
+      ? 'Dirección habitual registrada'
+      : (document.getElementById('ingresar-direccion')?.value.trim() || 'Punto alterno sin especificar');
+    const telefono = esHabitual
+      ? 'Teléfono registrado'
+      : (document.getElementById('ingresar-telefono')?.value.trim() || 'Sin teléfono alterno');
+    const quien = document.getElementById('ingresar-quien')?.value.trim() || 'No indicado';
+
+    const tipoEsp = document.getElementById('ingresar-datos-especiales-tipo')?.value || 'No';
+    let especialHtml = '<span style="color: var(--text-muted);">No aplica</span>';
+    if (tipoEsp === 'Biopsia') {
+      const bm = document.getElementById('biopsia-tipo-muestra')?.value || '-';
+      const ba = document.getElementById('biopsia-aspecto')?.value || '-';
+      const bc = document.getElementById('biopsia-consistencia')?.value || '-';
+      const bu = document.getElementById('biopsia-ubicacion')?.value.trim() || '-';
+      const bt = document.getElementById('biopsia-tiempo')?.value.trim() || '-';
+      especialHtml = `<strong>Biopsia / Citología:</strong> Muestra: ${bm} · Aspecto: ${ba} · Consistencia: ${bc} · Ubicación: ${bu} · Evolución: ${bt}`;
+    } else if (tipoEsp === 'PCR') {
+      const pt = document.getElementById('pcr-tipo')?.value || '-';
+      const ps = document.getElementById('pcr-sintomatico')?.value || '-';
+      const sintomas = Array.from(document.querySelectorAll('input[name="pcr-sintomas"]:checked')).map(c => c.value);
+      especialHtml = `<strong>PCR:</strong> ${pt} · Estado: ${ps}${sintomas.length ? ' · Síntomas: ' + sintomas.join(', ') : ''}`;
+    }
+
+    const { total, pricedCount, tubos } = getSelectedExamsPricingAndTubes();
+    const examsListHtml = selectedIngresarExams.size > 0
+      ? [...selectedIngresarExams].map(name => {
+          const info = findPortafolioExamInfo(name);
+          const pStr = info && info.precio ? `<strong style="color: var(--color-accent); margin-left: 6px;">${formatCOP(info.precio)}</strong>` : '';
+          return `<li style="margin-bottom: 4px;">${name}${pStr}</li>`;
+        }).join('')
+      : '<li style="color: var(--text-muted);">Solo exámenes escritos en "Otros"</li>';
+
+    bodyEl.innerHTML = `
+      <div class="intake-summary-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+        <div class="intake-summary-box">
+          <span class="intake-summary-label"><i class="fa-solid fa-paw"></i> Paciente y Propietario</span>
+          <div><strong>${paciente}</strong> (${especie} · ${raza})</div>
+          <div style="color: var(--text-muted); font-size: 0.78rem;">Edad: ${edad} · Sexo: ${sexo}</div>
+          <div style="color: var(--text-muted); font-size: 0.78rem;">Propietario: <strong>${propietario}</strong></div>
+          <div style="color: var(--text-muted); font-size: 0.78rem;">Médico: <strong>${medico}</strong></div>
+        </div>
+        <div class="intake-summary-box">
+          <span class="intake-summary-label"><i class="fa-solid fa-truck-fast"></i> Muestras y Recolección</span>
+          <div><strong>Muestras:</strong> ${muestras.length ? muestras.join(', ') : 'Ninguna'}</div>
+          <div style="color: var(--text-muted); font-size: 0.78rem;">Recogida: ${direccion}</div>
+          <div style="color: var(--text-muted); font-size: 0.78rem;">Contacto: ${telefono}</div>
+          <div style="color: var(--text-muted); font-size: 0.78rem;">Diligencia: <strong>${quien}</strong></div>
+        </div>
+      </div>
+
+      <div class="intake-summary-box">
+        <span class="intake-summary-label"><i class="fa-solid fa-flask"></i> Exámenes Solicitados (${selectedIngresarExams.size})</span>
+        <ul style="margin: 4px 0 0 1.15rem; padding: 0; line-height: 1.45;">
+          ${examsListHtml}
+        </ul>
+        ${otros ? `<div style="margin-top: 6px; font-size: 0.8rem;"><strong>Otros exámenes:</strong> ${otros}</div>` : ''}
+        ${obs ? `<div style="margin-top: 4px; font-size: 0.8rem; color: var(--text-muted);"><strong>Observaciones:</strong> ${obs}</div>` : ''}
+      </div>
+
+      ${tubos.length > 0 || pricedCount > 0 ? `
+        <div class="intake-summary-box" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-color: rgba(212, 175, 55, 0.35); background: rgba(212, 175, 55, 0.05);">
+          <div style="flex: 1; min-width: 180px;">
+            <span class="intake-summary-label" style="color: var(--color-accent);"><i class="fa-solid fa-vial"></i> Tubos / Recipientes Sugeridos</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px;">
+              ${tubos.length > 0 ? tubos.map(t => getRecipientBadge(t)).join('') : '<span style="font-size: 0.78rem; color: var(--text-muted);">Consultar según muestra</span>'}
+            </div>
+          </div>
+          ${pricedCount > 0 ? `
+            <div style="text-align: right;">
+              <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600;">Total Estimado</div>
+              <div style="font-size: 1.2rem; font-weight: 800; color: var(--color-accent);">${formatCOP(total)}</div>
+            </div>
+          ` : ''}
+        </div>
+      ` : ''}
+
+      <div class="intake-summary-box">
+        <span class="intake-summary-label"><i class="fa-solid fa-dna"></i> Histopatología / Citología / PCR</span>
+        <div style="font-size: 0.8rem;">${especialHtml}</div>
+      </div>
+    `;
   }
 
   window.removeIngresarExam = (examName) => {
@@ -1491,7 +2581,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const widthPercent = ((to - 1) / 2) * 100;
       progressLineFill.style.width = `${widthPercent}%`;
     }
+
+    if (to === 3 && typeof renderIngresarResumenConfirmacion === 'function') {
+      renderIngresarResumenConfirmacion();
+    }
   };
+
+  // Mantener el resumen del Paso 3 sincronizado cuando se cambian campos de Biopsia/PCR
+  const stepPanel3 = document.getElementById('step-panel-3');
+  if (stepPanel3) {
+    stepPanel3.addEventListener('input', () => {
+      if (typeof renderIngresarResumenConfirmacion === 'function') renderIngresarResumenConfirmacion();
+    });
+    stepPanel3.addEventListener('change', () => {
+      if (typeof renderIngresarResumenConfirmacion === 'function') renderIngresarResumenConfirmacion();
+    });
+  }
 
   const btnSubmit = document.getElementById('btn-submit-ingreso');
   if (btnSubmit) {
@@ -1592,6 +2697,11 @@ document.addEventListener('DOMContentLoaded', () => {
         SirioAuth.hideLoading();
 
         if (data.success) {
+          // Recordar últimos nombres de Médico y Quién diligencia para autocompletado en 1 clic
+          saveRecentName(RECENT_MEDICOS_KEY, payload.medico);
+          saveRecentName(RECENT_QUIEN_KEY, payload.quien_diligencia);
+          initRecentQuickFills();
+
           showGlobalAlert('Paciente ingresado con éxito y comprobante generado.', 'success');
 
           // Generar comprobante impreso

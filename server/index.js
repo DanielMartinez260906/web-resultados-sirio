@@ -1153,15 +1153,20 @@ app.post('/api/admin/delete-all-results', async (req, res) => {
 });
 
 // ============================================================
-// ENDPOINT DE DESCARGA (PROXY)
+// ENDPOINT DE DESCARGA Y VISUALIZACIÓN INLINE (PROXY)
 // ============================================================
 
-// API: Descarga forzada de PDF a través del servidor (evita restricción CORS de Cloudinary)
-app.get('/api/client/download', async (req, res) => {
+function sanitizePdfFilename(nombre) {
+  const raw = nombre ? decodeURIComponent(nombre) : 'resultado_examen.pdf';
+  const cleaned = raw.replace(/[\r\n"]/g, '').trim() || 'resultado_examen.pdf';
+  return cleaned.toLowerCase().endsWith('.pdf') ? cleaned : `${cleaned}.pdf`;
+}
+
+async function streamPdfProxy(req, res, disposition = 'attachment') {
   const { url, nombre, id_resultado } = req.query;
 
   if (id_resultado) {
-    db.markResultViewed(id_resultado).catch(err => console.debug('markResultViewed download err:', err.message));
+    db.markResultViewed(id_resultado).catch(err => console.debug('markResultViewed pdf err:', err.message));
   }
 
   if (!url) {
@@ -1169,20 +1174,37 @@ app.get('/api/client/download', async (req, res) => {
   }
 
   try {
-    const response = await axios.get(decodeURIComponent(url), { responseType: 'stream' });
-
-    // Nombre de archivo para la descarga
-    const filename = nombre ? decodeURIComponent(nombre) : 'resultado_examen.pdf';
-    const safeFilename = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+    const decodedUrl = decodeURIComponent(url);
+    const safeFilename = sanitizePdfFilename(nombre);
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
 
-    response.data.pipe(res);
+    if (decodedUrl.startsWith('http://') || decodedUrl.startsWith('https://')) {
+      const response = await axios.get(decodedUrl, { responseType: 'stream' });
+      response.data.pipe(res);
+    } else {
+      const fileBase = path.basename(decodedUrl.replace(/^\/uploads\//, ''));
+      const filePath = path.join(UPLOADS_DIR, fileBase);
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ success: false, message: 'Archivo PDF no encontrado.' });
+      }
+      fs.createReadStream(filePath).pipe(res);
+    }
   } catch (error) {
-    console.error('Error al descargar PDF:', error.message);
-    res.status(500).json({ success: false, message: 'No se pudo descargar el archivo.' });
+    console.error(`Error al procesar PDF (${disposition}):`, error.message);
+    res.status(500).json({ success: false, message: 'No se pudo cargar el archivo PDF.' });
   }
+}
+
+// API: Descarga forzada de PDF a través del servidor (evita restricción CORS de Cloudinary)
+app.get('/api/client/download', async (req, res) => {
+  return streamPdfProxy(req, res, 'attachment');
+});
+
+// API: Visualización inline de PDF dentro del portal (para el modal visor integrado)
+app.get('/api/client/view-pdf', async (req, res) => {
+  return streamPdfProxy(req, res, 'inline');
 });
 
 // ============================================================
