@@ -1553,6 +1553,11 @@ Responde siempre en español. Sé riguroso, completo y profesional. No omitas ni
       return res.status(503).json({ success: false, message: customMsg });
     }
 
+    // Incrementar conteo de interpretaciones con IA (en el resultado y en el perfil del cliente)
+    db.incrementIaCount(id_resultado, id_usuario).catch(err => {
+      console.warn('No se pudo actualizar el conteo de interpretaciones IA:', err.message);
+    });
+
     res.json({
       success: true,
       interpretation: interpretationText

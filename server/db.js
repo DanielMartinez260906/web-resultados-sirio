@@ -230,7 +230,8 @@ function handleMockAction(action, data) {
           ...u,
           plan: u.plan || 'Básico',
           sirio_credits: u.sirio_credits !== undefined ? Number(u.sirio_credits) : 0,
-          ia_trial_expiry: u.ia_trial_expiry || ''
+          ia_trial_expiry: u.ia_trial_expiry || '',
+          interpretaciones_ia: Number(u.interpretaciones_ia || 0)
         }));
       return { success: true, clients };
     }
@@ -266,7 +267,8 @@ function handleMockAction(action, data) {
         fecha_registro: new Date().toISOString().split('T')[0],
         plan: data.plan || "Básico",
         sirio_credits: data.sirio_credits !== undefined ? Number(data.sirio_credits) : 0,
-        ia_trial_expiry: data.ia_trial_expiry || ""
+        ia_trial_expiry: data.ia_trial_expiry || "",
+        interpretaciones_ia: 0
       };
       
       db.Usuarios.push(newClient);
@@ -322,7 +324,8 @@ function handleMockAction(action, data) {
           admin_id: item.admin_id || "",
           admin_nombre: item.admin_nombre || "",
           retenido: item.retenido || false,
-          fecha_visto: item.fecha_visto || ""
+          fecha_visto: item.fecha_visto || "",
+          interpretaciones_ia: 0
         };
         db.Resultados.push(newResult);
         addedIds.push(nextId);
@@ -373,7 +376,8 @@ function handleMockAction(action, data) {
       const formattedResults = results.map(r => ({
         ...r,
         fecha_visto: r.fecha_visto || "",
-        visto: !!r.fecha_visto
+        visto: !!r.fecha_visto,
+        interpretaciones_ia: Number(r.interpretaciones_ia || 0)
       }));
       formattedResults.sort((a, b) => new Date(b.fecha_subida) - new Date(a.fecha_subida));
       return { success: true, results: formattedResults, has_retained: hasRetained };
@@ -539,7 +543,8 @@ function handleMockAction(action, data) {
         admin_id: r.admin_id || "",
         admin_nombre: r.admin_nombre || "",
         fecha_visto: r.fecha_visto || "",
-        visto: !!r.fecha_visto
+        visto: !!r.fecha_visto,
+        interpretaciones_ia: Number(r.interpretaciones_ia || 0)
       }));
       results.sort((a, b) => new Date(b.fecha_subida) - new Date(a.fecha_subida));
       return { success: true, results };
@@ -556,6 +561,46 @@ function handleMockAction(action, data) {
         return { success: true, message: "Resultado marcado como visto.", fecha_visto: result.fecha_visto };
       }
       return { success: false, message: "Resultado no encontrado." };
+    }
+
+    case 'incrementIaCount': {
+      const idResultado = data.id_resultado;
+      let idUsuario = data.id_usuario;
+      let resultIaCount = 0;
+      let clientIaCount = 0;
+      let updated = false;
+
+      if (idResultado) {
+        const result = db.Resultados.find(r => r.id_resultado === idResultado);
+        if (result) {
+          result.interpretaciones_ia = Number(result.interpretaciones_ia || 0) + 1;
+          resultIaCount = result.interpretaciones_ia;
+          if (!idUsuario && result.id_usuario) {
+            idUsuario = result.id_usuario;
+          }
+          updated = true;
+        }
+      }
+
+      if (idUsuario) {
+        const client = db.Usuarios.find(u => u.id_usuario === idUsuario);
+        if (client) {
+          client.interpretaciones_ia = Number(client.interpretaciones_ia || 0) + 1;
+          clientIaCount = client.interpretaciones_ia;
+          updated = true;
+        }
+      }
+
+      if (updated) {
+        writeMockDB(db);
+        return {
+          success: true,
+          message: "Conteo de interpretaciones IA actualizado.",
+          result_ia_count: resultIaCount,
+          client_ia_count: clientIaCount
+        };
+      }
+      return { success: false, message: "Resultado o cliente no encontrado." };
     }
     
     case 'addAdmin': {
@@ -1057,5 +1102,6 @@ module.exports = {
   getAlertasCliente: (id_usuario) => callSheetsAPI('getAlertasCliente', { id_usuario }),
   registrarVistaAlerta: (id_alerta, id_usuario) => callSheetsAPI('registrarVistaAlerta', { id_alerta, id_usuario }),
   deleteAlerta: (id_alerta) => callSheetsAPI('deleteAlerta', { id_alerta }),
-  markResultViewed: (id_resultado) => callSheetsAPI('markResultViewed', { id_resultado })
+  markResultViewed: (id_resultado) => callSheetsAPI('markResultViewed', { id_resultado }),
+  incrementIaCount: (id_resultado, id_usuario) => callSheetsAPI('incrementIaCount', { id_resultado, id_usuario })
 };

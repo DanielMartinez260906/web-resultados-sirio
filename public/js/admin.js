@@ -269,7 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function loadGeneralOverview() {
     allResultsTableBody.innerHTML = `
       <tr>
-        <td colspan="6" style="text-align: center; color: var(--text-dark); padding: 2.5rem 0;">
+        <td colspan="8" style="text-align: center; color: var(--text-dark); padding: 2.5rem 0;">
           <i class="fa-solid fa-circle-notch fa-spin" style="margin-bottom: 0.5rem; font-size: 1.2rem; color: var(--color-primary);"></i>
           <p>Cargando historial general...</p>
         </td>
@@ -291,11 +291,11 @@ document.addEventListener('DOMContentLoaded', () => {
           loadAndRenderStats();
         }
       } else {
-        allResultsTableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--error); padding: 1.5rem;">${data.message || 'Error al obtener historial general.'}</td></tr>`;
+        allResultsTableBody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--error); padding: 1.5rem;">${data.message || 'Error al obtener historial general.'}</td></tr>`;
       }
     } catch (error) {
       console.error('Error al cargar historial general:', error);
-      allResultsTableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--error); padding: 1.5rem;">Error de conexion al cargar historial general.</td></tr>`;
+      allResultsTableBody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--error); padding: 1.5rem;">Error de conexion al cargar historial general.</td></tr>`;
     }
   }
 
@@ -312,7 +312,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (results.length === 0) {
       allResultsTableBody.innerHTML = `
         <tr>
-          <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 3rem 0;">
+          <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 3rem 0;">
             <i class="fa-solid fa-folder-open" style="font-size: 2rem; margin-bottom: 0.5rem; opacity: 0.3;"></i>
             <p>No se han publicado examenes todavia.</p>
           </td>
@@ -339,6 +339,15 @@ document.addEventListener('DOMContentLoaded', () => {
             <i class="fa-regular fa-clock"></i> No visto
            </span>`;
 
+      const iaCount = Number(res.interpretaciones_ia || 0);
+      const iaBadge = iaCount > 0
+        ? `<span class="badge" style="background: rgba(139, 92, 246, 0.16); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.35); font-size: 0.75rem; padding: 4px 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; font-weight: 600;" title="Interpretado con SirIA ${iaCount} ${iaCount === 1 ? 'vez' : 'veces'}">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> ${iaCount} ${iaCount === 1 ? 'vez' : 'veces'}
+           </span>`
+        : `<span class="badge" style="background: rgba(148, 163, 184, 0.08); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.75rem; padding: 4px 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px;" title="Este resultado aún no ha sido interpretado con SirIA">
+            <i class="fa-solid fa-wand-magic-sparkles" style="opacity: 0.5;"></i> 0
+           </span>`;
+
       tr.innerHTML = `
           <td style="padding: 12px 16px; text-align: center;">
             <input type="checkbox" class="select-result-chk" data-id="${res.id_resultado}" style="cursor: pointer; width: 16px; height: 16px;">
@@ -358,6 +367,9 @@ document.addEventListener('DOMContentLoaded', () => {
           </td>
           <td style="padding: 12px 16px; text-align: center; white-space: nowrap;">
             ${viewedBadge}
+          </td>
+          <td style="padding: 12px 16px; text-align: center; white-space: nowrap;">
+            ${iaBadge}
           </td>
           <td style="padding: 12px 16px; text-align: center;">
             <div style="display: flex; gap: 6px; justify-content: center; align-items: center;">
@@ -383,6 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const historyFilterDateTo = document.getElementById('history-filter-date-to');
   const historyFilterUploader = document.getElementById('history-filter-uploader');
   const historyFilterViewed = document.getElementById('history-filter-viewed');
+  const historyFilterIa = document.getElementById('history-filter-ia');
   const historyClearFiltersBtn = document.getElementById('history-clear-filters-btn');
 
   // Toggle de panel de filtros avanzados
@@ -493,6 +506,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dateToStr = historyFilterDateTo ? historyFilterDateTo.value : '';
     const selectedUploader = historyFilterUploader ? historyFilterUploader.value : '';
     const selectedViewed = historyFilterViewed ? historyFilterViewed.value : '';
+    const selectedIa = historyFilterIa ? historyFilterIa.value : '';
 
     const dateFrom = dateFromStr ? new Date(dateFromStr + 'T00:00:00') : null;
     const dateTo = dateToStr ? new Date(dateToStr + 'T23:59:59') : null;
@@ -536,7 +550,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (selectedViewed === 'no_visto' && isViewed) return false;
       }
 
-      // 6. Filtro de Fechas
+      // 6. Filtro Interpretaciones IA
+      if (selectedIa) {
+        const iaCount = Number(res.interpretaciones_ia || 0);
+        if (selectedIa === 'con_ia' && iaCount <= 0) return false;
+        if (selectedIa === 'sin_ia' && iaCount > 0) return false;
+      }
+
+      // 7. Filtro de Fechas
       if (dateFrom || dateTo) {
         const resDate = parseFlexibleDate(res.fecha_subida);
         if (resDate) {
@@ -559,6 +580,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (historyFilterDateTo) historyFilterDateTo.addEventListener('change', applyHistoryFilters);
   if (historyFilterUploader) historyFilterUploader.addEventListener('change', applyHistoryFilters);
   if (historyFilterViewed) historyFilterViewed.addEventListener('change', applyHistoryFilters);
+  if (historyFilterIa) historyFilterIa.addEventListener('change', applyHistoryFilters);
 
   if (historyClearFiltersBtn) {
     historyClearFiltersBtn.addEventListener('click', () => {
@@ -569,6 +591,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (historyFilterDateTo) historyFilterDateTo.value = '';
       if (historyFilterUploader) historyFilterUploader.value = '';
       if (historyFilterViewed) historyFilterViewed.value = '';
+      if (historyFilterIa) historyFilterIa.value = '';
       applyHistoryFilters();
     });
   }
@@ -1182,6 +1205,15 @@ document.addEventListener('DOMContentLoaded', () => {
             <i class="fa-regular fa-clock"></i> No visto
            </span>`;
 
+      const iaCount = Number(res.interpretaciones_ia || 0);
+      const iaBadge = iaCount > 0
+        ? `<span class="badge" style="background: rgba(139, 92, 246, 0.16); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.35); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" title="Interpretado con SirIA ${iaCount} ${iaCount === 1 ? 'vez' : 'veces'}">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> IA: ${iaCount}
+           </span>`
+        : `<span class="badge" style="background: rgba(148, 163, 184, 0.08); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Este resultado aún no ha sido interpretado con SirIA">
+            <i class="fa-solid fa-wand-magic-sparkles" style="opacity: 0.5;"></i> IA: 0
+           </span>`;
+
       div.innerHTML = `
         <div class="client-item-info" style="flex-grow: 1; min-width: 0; padding-right: 10px;">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -1189,6 +1221,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <i class="fa-solid fa-file-pdf" style="color: var(--error); margin-right: 6px;"></i> ${res.nombre_examen}
             </h4>
             ${viewedBadge}
+            ${iaBadge}
           </div>
           <p style="font-size: 0.75rem; margin-top: 4px; color: var(--text-dark); display: flex; gap: 12px; flex-wrap: wrap;">
             <span><i class="fa-solid fa-calendar"></i> Subido: ${SirioAuth.formatDate(res.fecha_subida)}</span>
@@ -1243,6 +1276,13 @@ document.addEventListener('DOMContentLoaded', () => {
     activeClientIdVal.innerText = client.identificacion;
     activeClientUsernameVal.innerText = client.usuario;
     uploadClientIdInput.value = client.id_usuario;
+
+    const activeClientIaBadge = document.getElementById('active-client-ia-count-badge');
+    if (activeClientIaBadge) {
+      const totalIa = Number(client.interpretaciones_ia || 0);
+      activeClientIaBadge.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> SirIA: ${totalIa} ${totalIa === 1 ? 'interpretación' : 'interpretaciones'}`;
+      activeClientIaBadge.style.opacity = totalIa > 0 ? '1' : '0.7';
+    }
 
     // Resetear formulario de subida anterior
     resetUploadForm();
@@ -2322,6 +2362,17 @@ document.addEventListener('DOMContentLoaded', () => {
       dirClientIaStatusVal.innerHTML = `<span style="color: #10b981; font-weight: 700;"><i class="fa-solid fa-circle-check"></i> Gratuito y Habilitado</span>`;
       if (dirEnableIaTrialBtn) dirEnableIaTrialBtn.style.display = 'none';
       if (dirDisableIaTrialBtn) dirDisableIaTrialBtn.style.display = 'none';
+    }
+
+    // Total de interpretaciones con IA del cliente
+    const dirClientIaCountVal = document.getElementById('dir-client-ia-count-val');
+    if (dirClientIaCountVal) {
+      const totalIa = Number(client.interpretaciones_ia || 0);
+      if (totalIa > 0) {
+        dirClientIaCountVal.innerHTML = `<span style="color: #c084fc; font-weight: 700;"><i class="fa-solid fa-wand-magic-sparkles"></i> ${totalIa} ${totalIa === 1 ? 'interpretación realizada' : 'interpretaciones realizadas'}</span>`;
+      } else {
+        dirClientIaCountVal.innerHTML = `<span style="color: var(--text-muted); font-weight: 600;"><i class="fa-solid fa-wand-magic-sparkles" style="opacity: 0.5;"></i> 0 interpretaciones</span>`;
+      }
     }
     
     // Configure badge and toggle button

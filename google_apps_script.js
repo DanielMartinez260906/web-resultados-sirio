@@ -102,6 +102,7 @@ function doPost(e) {
     else if (action === "getAlertasCliente") { response = getAlertasCliente(doc, data); }
     else if (action === "registrarVistaAlerta") { response = registrarVistaAlerta(doc, data); }
     else if (action === "markResultViewed") { response = markResultViewed(doc, data); }
+    else if (action === "incrementIaCount") { response = incrementIaCount(doc, data); }
     else if (action === "deleteAlerta") { response = deleteAlerta(doc, data); }
     else { response.message = "Accion no reconocida: " + action; }
 
@@ -176,6 +177,17 @@ function migrateSheets(doc) {
         cellVisto.setFontColor("#ffffff");
         SpreadsheetApp.flush();
       }
+
+      // Agregar columna interpretaciones_ia si no existe
+      if (!("interpretaciones_ia" in colMap)) {
+        var newColIa = sheet.getLastColumn() + 1;
+        var cellIa = sheet.getRange(1, newColIa);
+        cellIa.setValue("interpretaciones_ia");
+        cellIa.setFontWeight("bold");
+        cellIa.setBackground("#0a192f");
+        cellIa.setFontColor("#ffffff");
+        SpreadsheetApp.flush();
+      }
     }
   }
 
@@ -190,7 +202,7 @@ function migrateSheets(doc) {
         uColMap[uHeaders[i].toString().trim().toLowerCase()] = i;
       }
 
-      var colsToAdd = ["rol", "direccion", "correo", "telefono", "moroso", "plan", "sirio_credits"];
+      var colsToAdd = ["rol", "direccion", "correo", "telefono", "moroso", "plan", "sirio_credits", "interpretaciones_ia"];
       for (var j = 0; j < colsToAdd.length; j++) {
         var colName = colsToAdd[j];
         if (!(colName in uColMap)) {
@@ -274,8 +286,8 @@ function migrateSheets(doc) {
 // ============================================================
 function checkAndInitSheets(doc) {
   var sheetsConfig = {
-    "Usuarios": ["id_usuario", "nombre", "identificacion", "usuario", "contrasena", "rol", "fecha_registro", "direccion", "correo", "telefono", "moroso", "plan", "sirio_credits", "ia_trial_expiry"],
-    "Resultados": ["id_resultado", "id_usuario", "nombre_examen", "nombre_archivo", "fecha_subida", "admin_id", "admin_nombre", "retenido", "fecha_visto"],
+    "Usuarios": ["id_usuario", "nombre", "identificacion", "usuario", "contrasena", "rol", "fecha_registro", "direccion", "correo", "telefono", "moroso", "plan", "sirio_credits", "ia_trial_expiry", "interpretaciones_ia"],
+    "Resultados": ["id_resultado", "id_usuario", "nombre_examen", "nombre_archivo", "fecha_subida", "admin_id", "admin_nombre", "retenido", "fecha_visto", "interpretaciones_ia"],
     "Accesos": ["id_log", "usuario", "rol", "fecha_hora", "estado"],
     "Configuracion": ["clave", "valor"],
     "Estado_Portafolio": ["clave", "valor"],
@@ -606,7 +618,8 @@ function getClients(doc) {
         moroso: colMap["moroso"] !== undefined ? (rows[i][colMap["moroso"]].toString().trim() === "true") : false,
         plan: colMap["plan"] !== undefined ? rows[i][colMap["plan"]] : "Básico",
         sirio_credits: colMap["sirio_credits"] !== undefined ? Number(rows[i][colMap["sirio_credits"]] || 0) : 0,
-        ia_trial_expiry: colMap["ia_trial_expiry"] !== undefined ? rows[i][colMap["ia_trial_expiry"]] : ""
+        ia_trial_expiry: colMap["ia_trial_expiry"] !== undefined ? rows[i][colMap["ia_trial_expiry"]] : "",
+        interpretaciones_ia: colMap["interpretaciones_ia"] !== undefined ? Number(rows[i][colMap["interpretaciones_ia"]] || 0) : 0
       });
     }
   }
@@ -657,6 +670,7 @@ function addClient(doc, data) {
   if (colMap["plan"] !== undefined) rowData[colMap["plan"]] = data.plan || "Básico";
   if (colMap["sirio_credits"] !== undefined) rowData[colMap["sirio_credits"]] = Number(data.sirio_credits || 0);
   if (colMap["ia_trial_expiry"] !== undefined) rowData[colMap["ia_trial_expiry"]] = data.ia_trial_expiry || "";
+  if (colMap["interpretaciones_ia"] !== undefined) rowData[colMap["interpretaciones_ia"]] = 0;
 
   sheet.appendRow(rowData);
   return { success: true, message: "Cliente registrado.", client: { id_usuario: nextId, nombre: data.nombre } };
@@ -742,6 +756,7 @@ function addResult(doc, data) {
     if ("admin_id" in colMap) newRow[colMap["admin_id"]] = item.admin_id || "";
     if ("admin_nombre" in colMap) newRow[colMap["admin_nombre"]] = item.admin_nombre || "";
     if ("retenido" in colMap) newRow[colMap["retenido"]] = item.retenido ? "true" : "false";
+    if ("interpretaciones_ia" in colMap) newRow[colMap["interpretaciones_ia"]] = 0;
 
     sheet.appendRow(newRow);
     ids.push(nextId);
@@ -771,6 +786,7 @@ function getClientResults(doc, data) {
   var idxFecha = colMap["fecha_subida"];
   var idxRetenido = colMap["retenido"];
   var idxVisto = colMap["fecha_visto"];
+  var idxIa = colMap["interpretaciones_ia"];
   var results = [];
   var hasRetained = false;
 
@@ -788,6 +804,7 @@ function getClientResults(doc, data) {
     var nombreArchivo = idxArchivo !== undefined && row[idxArchivo] ? row[idxArchivo].toString().trim() : "";
     var fechaSubida = idxFecha !== undefined ? cellToISOString(row[idxFecha]) : "";
     var fechaVisto = (idxVisto !== undefined && row[idxVisto]) ? cellToISOString(row[idxVisto]) : "";
+    var interpretacionesIa = idxIa !== undefined ? Number(row[idxIa] || 0) : 0;
 
     if (!nombreExamen && nombreArchivo) nombreExamen = nombreArchivo;
 
@@ -797,7 +814,8 @@ function getClientResults(doc, data) {
       nombre_archivo: nombreArchivo,
       fecha_subida: fechaSubida,
       fecha_visto: fechaVisto,
-      visto: !!(fechaVisto && fechaVisto.toString().trim())
+      visto: !!(fechaVisto && fechaVisto.toString().trim()),
+      interpretaciones_ia: isNaN(interpretacionesIa) ? 0 : interpretacionesIa
     });
   }
 
@@ -821,6 +839,7 @@ function getRetainedResults(doc, data) {
   var idxArchivo = colMap["nombre_archivo"];
   var idxFecha = colMap["fecha_subida"];
   var idxRetenido = colMap["retenido"];
+  var idxIa = colMap["interpretaciones_ia"];
   var results = [];
 
   if (idxRetenido === undefined || idxIdUser === undefined) {
@@ -835,6 +854,7 @@ function getRetainedResults(doc, data) {
       var nombreExamen = idxExamen !== undefined && row[idxExamen] ? row[idxExamen].toString().trim() : "";
       var nombreArchivo = idxArchivo !== undefined && row[idxArchivo] ? row[idxArchivo].toString().trim() : "";
       var fechaSubida = idxFecha !== undefined ? cellToISOString(row[idxFecha]) : "";
+      var interpretacionesIa = idxIa !== undefined ? Number(row[idxIa] || 0) : 0;
 
       if (!nombreExamen && nombreArchivo) nombreExamen = nombreArchivo;
 
@@ -842,7 +862,8 @@ function getRetainedResults(doc, data) {
         id_resultado: idxIdRes !== undefined ? row[idxIdRes].toString() : "",
         nombre_examen: nombreExamen,
         nombre_archivo: nombreArchivo,
-        fecha_subida: fechaSubida
+        fecha_subida: fechaSubida,
+        interpretaciones_ia: isNaN(interpretacionesIa) ? 0 : interpretacionesIa
       });
     }
   }
@@ -949,6 +970,7 @@ function getAllResults(doc) {
   var idxFecha = colMap["fecha_subida"];
   var idxAdminNombre = colMap["admin_nombre"];  // puede ser undefined en filas viejas
   var idxVisto = colMap["fecha_visto"];
+  var idxIa = colMap["interpretaciones_ia"];
 
   var results = [];
 
@@ -961,6 +983,7 @@ function getAllResults(doc) {
     var fechaSubida = idxFecha !== undefined ? cellToISOString(row[idxFecha]) : "";
     var adminNombre = idxAdminNombre !== undefined && row[idxAdminNombre] ? row[idxAdminNombre].toString().trim() : "";
     var fechaVisto = (idxVisto !== undefined && row[idxVisto]) ? cellToISOString(row[idxVisto]) : "";
+    var interpretacionesIa = idxIa !== undefined ? Number(row[idxIa] || 0) : 0;
 
     if (!nombreExamen && nombreArchivo) nombreExamen = nombreArchivo;
 
@@ -973,12 +996,109 @@ function getAllResults(doc) {
       fecha_subida: fechaSubida,
       admin_nombre: adminNombre,
       fecha_visto: fechaVisto,
-      visto: !!(fechaVisto && fechaVisto.toString().trim())
+      visto: !!(fechaVisto && fechaVisto.toString().trim()),
+      interpretaciones_ia: isNaN(interpretacionesIa) ? 0 : interpretacionesIa
     });
   }
 
   results.sort(function (a, b) { return new Date(b.fecha_subida) - new Date(a.fecha_subida); });
   return { success: true, results: results };
+}
+
+// ============================================================
+// INCREMENTAR CONTEO DE INTERPRETACIONES CON IA (RESULTADO Y CLIENTE)
+// ============================================================
+function incrementIaCount(doc, data) {
+  var idResultado = data.id_resultado ? data.id_resultado.toString().trim() : "";
+  var idUsuario = data.id_usuario ? data.id_usuario.toString().trim() : "";
+
+  var resultIaCount = 0;
+  var clientIaCount = 0;
+  var foundResult = false;
+  var foundUser = false;
+
+  // 1. Incrementar en hoja Resultados
+  if (idResultado) {
+    var resSheet = doc.getSheetByName("Resultados");
+    if (resSheet) {
+      var resRows = resSheet.getDataRange().getValues();
+      var resHeaders = resRows[0];
+      var resColMap = buildColMap(resHeaders);
+      var idxIdRes = resColMap["id_resultado"];
+      var idxResUser = resColMap["id_usuario"];
+      var idxResIa = resColMap["interpretaciones_ia"];
+
+      if (idxResIa === undefined) {
+        var newResCol = resSheet.getLastColumn() + 1;
+        var cellResIa = resSheet.getRange(1, newResCol);
+        cellResIa.setValue("interpretaciones_ia");
+        cellResIa.setFontWeight("bold");
+        cellResIa.setBackground("#0a192f");
+        cellResIa.setFontColor("#ffffff");
+        SpreadsheetApp.flush();
+        idxResIa = newResCol - 1;
+      }
+
+      if (idxIdRes !== undefined) {
+        for (var i = 1; i < resRows.length; i++) {
+          if (resRows[i][idxIdRes] && resRows[i][idxIdRes].toString().trim() === idResultado) {
+            var currentResCount = Number(resRows[i][idxResIa] || 0);
+            if (isNaN(currentResCount)) currentResCount = 0;
+            resultIaCount = currentResCount + 1;
+            resSheet.getRange(i + 1, idxResIa + 1).setValue(resultIaCount);
+            foundResult = true;
+            if (!idUsuario && idxResUser !== undefined && resRows[i][idxResUser]) {
+              idUsuario = resRows[i][idxResUser].toString().trim();
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Incrementar en hoja Usuarios (conteo general del cliente)
+  if (idUsuario) {
+    var userSheet = doc.getSheetByName("Usuarios");
+    if (userSheet) {
+      var userRows = userSheet.getDataRange().getValues();
+      var userHeaders = userRows[0];
+      var userColMap = buildColMap(userHeaders);
+      var idxIdUser = userColMap["id_usuario"];
+      var idxUserIa = userColMap["interpretaciones_ia"];
+
+      if (idxUserIa === undefined) {
+        var newUserCol = userSheet.getLastColumn() + 1;
+        var cellUserIa = userSheet.getRange(1, newUserCol);
+        cellUserIa.setValue("interpretaciones_ia");
+        cellUserIa.setFontWeight("bold");
+        cellUserIa.setBackground("#0a192f");
+        cellUserIa.setFontColor("#ffffff");
+        SpreadsheetApp.flush();
+        idxUserIa = newUserCol - 1;
+      }
+
+      if (idxIdUser !== undefined) {
+        for (var j = 1; j < userRows.length; j++) {
+          if (userRows[j][idxIdUser] && userRows[j][idxIdUser].toString().trim() === idUsuario) {
+            var currentUserCount = Number(userRows[j][idxUserIa] || 0);
+            if (isNaN(currentUserCount)) currentUserCount = 0;
+            clientIaCount = currentUserCount + 1;
+            userSheet.getRange(j + 1, idxUserIa + 1).setValue(clientIaCount);
+            foundUser = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    success: foundResult || foundUser,
+    message: (foundResult || foundUser) ? "Conteo de interpretaciones IA actualizado." : "No se encontró el resultado o cliente especificado.",
+    result_ia_count: resultIaCount,
+    client_ia_count: clientIaCount
+  };
 }
 
 // ============================================================

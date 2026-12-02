@@ -364,6 +364,18 @@
                 </select>
               </div>
 
+              <!-- Filtro: Interpretaciones IA -->
+              <div>
+                <label style="display: block; font-size: 0.75rem; color: var(--text-muted); font-weight: 600; margin-bottom: 4px;">
+                  <i class="fa-solid fa-wand-magic-sparkles" style="color: #c084fc; margin-right: 4px;"></i> Interpretaciones IA
+                </label>
+                <select id="history-filter-ia" class="form-control" style="font-size: 0.82rem; padding: 7px 10px; width: 100%;">
+                  <option value="">Todos</option>
+                  <option value="con_ia">Interpretados con IA</option>
+                  <option value="sin_ia">Sin interpretar</option>
+                </select>
+              </div>
+
               <!-- Botón Limpiar Filtros -->
               <div style="display: flex; align-items: flex-end;">
                 <button type="button" id="history-clear-filters-btn" class="btn btn-secondary" style="width: 100%; height: 36px; font-size: 0.8rem; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 6px;">
@@ -383,12 +395,13 @@
                     <th>Fecha y Hora</th>
                     <th>Enviado por</th>
                     <th style="text-align: center;">Visto por Cliente</th>
+                    <th style="text-align: center;">Interpretaciones IA</th>
                     <th style="text-align: center;">Acciones</th>
                   </tr>
                 </thead>
                 <tbody id="all-results-table-body">
                   <tr>
-                    <td colspan="7" style="text-align: center; color: var(--text-dark); padding: 3rem 0;">
+                    <td colspan="8" style="text-align: center; color: var(--text-dark); padding: 3rem 0;">
                       <i class="fa-solid fa-circle-notch fa-spin"
                          style="font-size: 1.2rem; margin-bottom: 0.5rem; color: var(--color-primary); display: block;"></i>
                       <span>Cargando historial general...</span>
@@ -556,8 +569,13 @@
           <div id="active-client-view" style="display: none; height: 100%;">
             <div class="active-client-header" style="margin-bottom: 1rem;">
               <div class="active-client-details">
-                <h3 id="active-client-name">Juan Pérez</h3>
-                <p>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                  <h3 id="active-client-name" style="margin: 0;">Juan Pérez</h3>
+                  <span id="active-client-ia-count-badge" class="badge" style="background: rgba(139, 92, 246, 0.14); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.35); font-size: 0.74rem; padding: 3px 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; font-weight: 600;" title="Total de interpretaciones con SirIA realizadas por este cliente">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> SirIA: 0 interpretaciones
+                  </span>
+                </div>
+                <p style="margin-top: 4px;">
                   <i class="fa-solid fa-id-card"></i>
                   ID/NIT: <span id="active-client-id-val">12345678</span> |
                   Usuario: <span id="active-client-username-val">juanp</span>
@@ -811,6 +829,12 @@
               <div class="profile-detail-item" style="background: rgba(255, 255, 255, 0.02); padding: 12px; border-radius: 8px; border: 1px solid var(--border-light);">
                 <span style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Acceso a SirIA (Interpretación con IA)</span>
                 <span id="dir-client-ia-status-val" style="font-weight: 700; color: #10b981;"><i class="fa-solid fa-circle-check"></i> Gratuito y Habilitado</span>
+              </div>
+              <div class="profile-detail-item" style="background: rgba(139, 92, 246, 0.06); padding: 12px; border-radius: 8px; border: 1px solid rgba(139, 92, 246, 0.25);">
+                <span style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 4px;">
+                  <i class="fa-solid fa-wand-magic-sparkles" style="color: #c084fc; margin-right: 4px;"></i> Interpretaciones con IA (Total General)
+                </span>
+                <span id="dir-client-ia-count-val" style="font-weight: 700; color: #c084fc; font-size: 0.95rem;"><i class="fa-solid fa-wand-magic-sparkles"></i> 0 interpretaciones</span>
               </div>
             </div>
 
